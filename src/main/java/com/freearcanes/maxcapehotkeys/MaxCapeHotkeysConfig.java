@@ -1,5 +1,6 @@
 package com.freearcanes.maxcapehotkeys;
 
+import java.awt.Color;
 import java.awt.event.KeyEvent;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
@@ -13,26 +14,185 @@ public interface MaxCapeHotkeysConfig extends Config
 	String GROUP = "maxcapehotkeys";
 
 	@ConfigSection(
+		name = "Shortcut colors",
+		description = "Choose one shortcut color or enable colors by menu",
+		position = 0
+	)
+	String appearanceSection = "appearance";
+
+	@ConfigSection(
+		name = "Individual menu colors",
+		description = "Colors used when individual colors are enabled",
+		position = 1,
+		closedByDefault = true
+	)
+	String individualColorsSection = "individualColors";
+
+	@ConfigSection(
 		name = "Inventory right-click menu",
 		description = "Keys shown when the Max cape is in your inventory",
-		position = 0
+		position = 2
 	)
 	String inventorySection = "inventory";
 
 	@ConfigSection(
 		name = "Equipped right-click menu",
 		description = "Keys shown when the Max cape is equipped",
-		position = 1
+		position = 3
 	)
 	String equippedSection = "equipped";
 
 	@ConfigSection(
 		name = "Submenu destinations",
 		description = "Optional destination overrides; all other destinations receive automatic keys",
-		position = 2,
+		position = 4,
 		closedByDefault = true
 	)
 	String destinationSection = "destinations";
+
+	@ConfigItem(
+		keyName = "shortcutColor",
+		name = "Shortcut color",
+		description = "Color used for every shortcut when individual colors are disabled",
+		position = 0,
+		section = appearanceSection
+	)
+	default Color shortcutColor()
+	{
+		return new Color(0x66D9EF);
+	}
+
+	@ConfigItem(
+		keyName = "useIndividualColors",
+		name = "Use individual colors",
+		description = "Use a separate shortcut color for each Max cape menu",
+		position = 1,
+		section = appearanceSection
+	)
+	default boolean useIndividualColors()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "inventoryTeleportsColor",
+		name = "Inventory: Teleports",
+		description = "Color for Teleports and its destination shortcuts",
+		position = 0,
+		section = individualColorsSection
+	)
+	default Color inventoryTeleportsColor()
+	{
+		return new Color(0x4FC3F7);
+	}
+
+	@ConfigItem(
+		keyName = "inventorySpellbookColor",
+		name = "Inventory: Spellbook",
+		description = "Color for Spellbook and its submenu shortcuts",
+		position = 1,
+		section = individualColorsSection
+	)
+	default Color inventorySpellbookColor()
+	{
+		return new Color(0xBA68C8);
+	}
+
+	@ConfigItem(
+		keyName = "inventoryFeaturesColor",
+		name = "Inventory: Features",
+		description = "Color for Features and its submenu shortcuts",
+		position = 2,
+		section = individualColorsSection
+	)
+	default Color inventoryFeaturesColor()
+	{
+		return new Color(0xFFD54F);
+	}
+
+	@ConfigItem(
+		keyName = "equippedHomeColor",
+		name = "Equipped: Home",
+		description = "Color for the equipped Home teleport shortcut",
+		position = 3,
+		section = individualColorsSection
+	)
+	default Color equippedHomeColor()
+	{
+		return new Color(0x81C784);
+	}
+
+	@ConfigItem(
+		keyName = "equippedCraftingGuildColor",
+		name = "Equipped: Crafting Guild",
+		description = "Color for the equipped Crafting Guild teleport shortcut",
+		position = 4,
+		section = individualColorsSection
+	)
+	default Color equippedCraftingGuildColor()
+	{
+		return new Color(0xFFB74D);
+	}
+
+	@ConfigItem(
+		keyName = "guildTeleportsColor",
+		name = "Equipped: Guild Teleports",
+		description = "Color for Guild Teleports and its destination shortcuts",
+		position = 5,
+		section = individualColorsSection
+	)
+	default Color guildTeleportsColor()
+	{
+		return new Color(0x4DD0E1);
+	}
+
+	@ConfigItem(
+		keyName = "skillingAreasColor",
+		name = "Equipped: Skilling Areas",
+		description = "Color for Skilling Areas and its destination shortcuts",
+		position = 6,
+		section = individualColorsSection
+	)
+	default Color skillingAreasColor()
+	{
+		return new Color(0xAED581);
+	}
+
+	@ConfigItem(
+		keyName = "pohPortalsColor",
+		name = "Equipped: POH Portals",
+		description = "Color for POH Portals and its destination shortcuts",
+		position = 7,
+		section = individualColorsSection
+	)
+	default Color pohPortalsColor()
+	{
+		return new Color(0xFF8A65);
+	}
+
+	@ConfigItem(
+		keyName = "equippedSpellbookColor",
+		name = "Equipped: Spellbook",
+		description = "Color for the equipped Spellbook menu and its shortcuts",
+		position = 8,
+		section = individualColorsSection
+	)
+	default Color equippedSpellbookColor()
+	{
+		return new Color(0x9575CD);
+	}
+
+	@ConfigItem(
+		keyName = "equippedFeaturesColor",
+		name = "Equipped: Features",
+		description = "Color for the equipped Features menu and its shortcuts",
+		position = 9,
+		section = individualColorsSection
+	)
+	default Color equippedFeaturesColor()
+	{
+		return new Color(0xFFF176);
+	}
 
 	@ConfigItem(
 		keyName = "teleportsKey",

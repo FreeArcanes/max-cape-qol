@@ -1,6 +1,7 @@
 package com.freearcanes.maxcapehotkeys;
 
 import com.google.inject.Provides;
+import java.awt.Color;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,7 +36,7 @@ import net.runelite.client.plugins.PluginDescriptor;
 )
 public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 {
-	private static final String HINT_COLOUR = "66d9ef";
+	private static final Color DEFAULT_HINT_COLOR = new Color(0x66D9EF);
 
 	@Inject
 	Client client;
@@ -109,7 +110,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 		for (Map.Entry<MenuEntry, RootAction> action : rootActions.entrySet())
 		{
-			setHint(action.getKey(), rootKey(action.getValue()).toString());
+			setHint(action.getKey(), rootKey(action.getValue()).toString(), colorFor(action.getValue()));
 		}
 		client.getMenu().setMenuEntries(rootEntries);
 	}
@@ -255,6 +256,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 
 		List<MenuEntry> visibleEntries = new ArrayList<>();
+		Color submenuColor = colorFor(rootActions.get(rootEntry));
 		if (cancelEntry != null
 			&& Arrays.stream(submenuEntries).noneMatch(entry -> entry.getType() == MenuAction.CANCEL))
 		{
@@ -274,7 +276,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			String originalOption = baseOption(source);
 			String displayOption = shortcut == null
 				? originalOption
-				: hintText(shortcut.toString(), originalOption);
+				: hintText(shortcut.toString(), originalOption, submenuColor);
 			MenuEntry displayEntry = copyToRootMenu(source, displayOption);
 			visibleEntries.add(displayEntry);
 			if (shortcut != null)
@@ -436,15 +438,67 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		return reserved;
 	}
 
-	private void setHint(MenuEntry entry, String shortcut)
+	private void setHint(MenuEntry entry, String shortcut, Color color)
 	{
 		String original = originalOptions.computeIfAbsent(entry, ignored -> stripHint(entry.getOption()));
-		entry.setOption(hintText(shortcut, original));
+		entry.setOption(hintText(shortcut, original, color));
 	}
 
-	private static String hintText(String shortcut, String original)
+	private static String hintText(String shortcut, String original, Color color)
 	{
-		return "<col=" + HINT_COLOUR + ">[" + shortcut + "]</col> " + original;
+		return "<col=" + colorHex(color) + ">[" + shortcut + "]</col> " + original;
+	}
+
+	private Color colorFor(RootAction action)
+	{
+		Color color = config.shortcutColor();
+		if (!config.useIndividualColors() || action == null)
+		{
+			return color == null ? DEFAULT_HINT_COLOR : color;
+		}
+
+		switch (action)
+		{
+			case INVENTORY_TELEPORTS:
+				color = config.inventoryTeleportsColor();
+				break;
+			case INVENTORY_SPELLBOOK:
+				color = config.inventorySpellbookColor();
+				break;
+			case INVENTORY_FEATURES:
+				color = config.inventoryFeaturesColor();
+				break;
+			case EQUIPPED_HOME:
+				color = config.equippedHomeColor();
+				break;
+			case EQUIPPED_CRAFTING_GUILD:
+				color = config.equippedCraftingGuildColor();
+				break;
+			case EQUIPPED_GUILD_TELEPORTS:
+				color = config.guildTeleportsColor();
+				break;
+			case EQUIPPED_SKILLING_AREAS:
+				color = config.skillingAreasColor();
+				break;
+			case EQUIPPED_POH_PORTALS:
+				color = config.pohPortalsColor();
+				break;
+			case EQUIPPED_SPELLBOOK:
+				color = config.equippedSpellbookColor();
+				break;
+			case EQUIPPED_FEATURES:
+				color = config.equippedFeaturesColor();
+				break;
+			default:
+				// Wear, Use, Drop, Remove, and Examine use the global color.
+				color = config.shortcutColor();
+		}
+		return color == null ? DEFAULT_HINT_COLOR : color;
+	}
+
+	private static String colorHex(Color color)
+	{
+		return String.format("%06x", color.getRGB() & 0xFFFFFF);
 	}
 
 	private String baseOption(MenuEntry entry)

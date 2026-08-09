@@ -1,5 +1,6 @@
 package com.freearcanes.maxcapehotkeys;
 
+import java.awt.Color;
 import java.awt.event.KeyEvent;
 import java.util.concurrent.atomic.AtomicReference;
 import net.runelite.api.Client;
@@ -59,6 +60,8 @@ public class MaxCapeHotkeysPluginTest
 		when(rootMenu.createMenuEntry(anyInt())).thenAnswer(ignored ->
 			entry("", "", -1, MenuAction.UNKNOWN, null));
 		when(config.teleportsKey()).thenReturn(new Keybind(KeyEvent.VK_1, 0));
+		when(config.shortcutColor()).thenReturn(new Color(0x66D9EF));
+		when(config.useIndividualColors()).thenReturn(false);
 		when(config.spellbookKey()).thenReturn(new Keybind(KeyEvent.VK_2, 0));
 		when(config.featuresKey()).thenReturn(new Keybind(KeyEvent.VK_3, 0));
 		when(config.inventoryWearKey()).thenReturn(Keybind.NOT_SET);
@@ -80,6 +83,31 @@ public class MaxCapeHotkeysPluginTest
 			invocation.<Runnable>getArgument(0).run();
 			return null;
 		}).when(clientThread).invokeLater(any(Runnable.class));
+	}
+
+	@Test
+	public void individualMenuColorAppliesToRootAndDestinations()
+	{
+		when(plugin.config.useIndividualColors()).thenReturn(true);
+		when(plugin.config.inventoryTeleportsColor()).thenReturn(new Color(0x123456));
+
+		MenuEntry hunter = entry("Hunter Guild", "", -1, MenuAction.CC_OP, null);
+		Menu teleportSubmenu = mock(Menu.class);
+		when(teleportSubmenu.getMenuEntries()).thenReturn(new MenuEntry[] {hunter});
+		MenuEntry teleports = entry("Teleports", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, teleportSubmenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+
+		plugin.onMenuOpened(opened);
+		assertTrue(teleports.getOption().contains("<col=123456>"));
+
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+		ArgumentCaptor<MenuEntry[]> visible = ArgumentCaptor.forClass(MenuEntry[].class);
+		verify(rootMenu, org.mockito.Mockito.atLeastOnce()).setMenuEntries(visible.capture());
+		assertTrue(java.util.Arrays.stream(visible.getValue())
+			.anyMatch(entry -> entry.getOption().contains("<col=123456>")
+				&& entry.getOption().contains("Hunter Guild")));
 	}
 
 	@Test

@@ -16,5 +16,11 @@ RuneLite settings panel. Wear, Use, Drop, Remove, and Examine are disabled by
 default but can be assigned explicitly. Press `0` or Backspace to return from a
 submenu. The plugin only captures keys while a matching Max cape menu is open.
 
+Shortcut colors are configurable. Use one global color, or enable **Use
+individual colors** and expand **Individual menu colors** to choose separate
+colors for Teleports, Guild Teleports, Skilling Areas, POH Portals, Spellbook,
+Features, Home, and Crafting Guild. Destination letters inherit the color of
+the submenu they belong to.
+
 Destination shortcuts are allocated automatically. Common Max cape destinations
 have stable defaults, and the override list can be edited in the plugin settings.
