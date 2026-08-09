@@ -29,5 +29,11 @@ colors for Teleports, Guild Teleports, Skilling Areas, POH Portals, Spellbook,
 Features, Home, and Crafting Guild. Destination letters inherit the color of
 the submenu they belong to.
 
-Destination shortcuts are allocated automatically. Common Max cape destinations
-have stable defaults, and the override list can be edited in the plugin settings.
+Common nested destinations and Magic cape spellbooks have normal keybind inputs
+under **Nested actions**. Future unrecognised entries still receive automatic
+shortcuts.
+
+To share a layout, expand **Share nested keys** and turn on **Export current
+keys**, then copy the generated preset text. Another user can paste that text
+and turn on **Apply pasted preset**. Shared actions such as Home and Crafting
+Guild update their single global action setting when imported.

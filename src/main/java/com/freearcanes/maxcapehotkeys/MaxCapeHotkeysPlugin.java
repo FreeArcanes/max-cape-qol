@@ -2,10 +2,12 @@ package com.freearcanes.maxcapehotkeys;
 
 import com.google.inject.Provides;
 import java.awt.Color;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -31,6 +33,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.config.Keybind;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.input.KeyListener;
 import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
@@ -44,6 +47,35 @@ import net.runelite.client.plugins.PluginDescriptor;
 public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 {
 	private static final Color DEFAULT_HINT_COLOR = new Color(0x66D9EF);
+	private static final PresetAction[] PRESET_ACTIONS =
+	{
+		new PresetAction("Home", "homeKey"),
+		new PresetAction("Crafting Guild", "craftingGuildKey"),
+		new PresetAction("Warrior's Guild", "warriorsGuildKey"),
+		new PresetAction("Fishing Guild", "fishingGuildKey"),
+		new PresetAction("Farming Guild", "farmingGuildKey"),
+		new PresetAction("Otto's Grotto", "ottosGrottoKey"),
+		new PresetAction("Feldip Hills", "feldipHillsKey"),
+		new PresetAction("Black chinchompas", "blackChinchompasKey"),
+		new PresetAction("Hunter Guild", "hunterGuildKey"),
+		new PresetAction("The Pandemonium", "pandemoniumKey"),
+		new PresetAction("Rimmington", "rimmingtonKey"),
+		new PresetAction("Taverley", "taverleyKey"),
+		new PresetAction("Pollnivneach", "pollnivneachKey"),
+		new PresetAction("Hosidius", "hosidiusKey"),
+		new PresetAction("Aldarin", "aldarinKey"),
+		new PresetAction("Rellekka", "rellekkaKey"),
+		new PresetAction("Brimhaven", "brimhavenKey"),
+		new PresetAction("Yanille", "yanilleKey"),
+		new PresetAction("Prifddinas", "prifddinasKey"),
+		new PresetAction("Magic cape", "magicCapeKey"),
+		new PresetAction("Standard spellbook", "standardSpellbookKey"),
+		new PresetAction("Ancient Magicks", "ancientSpellbookKey"),
+		new PresetAction("Lunar spellbook", "lunarSpellbookKey"),
+		new PresetAction("Arceuus spellbook", "arceuusSpellbookKey"),
+		new PresetAction("Teleport Boat", "teleportBoatKey"),
+		new PresetAction("Rename Boat", "renameBoatKey")
+	};
 
 	@Inject
 	Client client;
@@ -56,6 +88,9 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	@Inject
 	MaxCapeHotkeysConfig config;
+
+	@Inject
+	ConfigManager configManager;
 
 	private final Map<MenuEntry, String> originalOptions = new IdentityHashMap<>();
 	private final Map<MenuEntry, RootAction> rootActions = new LinkedHashMap<>();
@@ -133,6 +168,28 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			}
 		}
 		client.getMenu().setMenuEntries(rootEntries);
+	}
+
+	@Subscribe
+	public void onConfigChanged(ConfigChanged event)
+	{
+		if (!MaxCapeHotkeysConfig.GROUP.equals(event.getGroup()))
+		{
+			return;
+		}
+		if ("applyNestedKeyPreset".equals(event.getKey())
+			&& Boolean.parseBoolean(event.getNewValue()))
+		{
+			applyNestedPreset(config.nestedKeyPreset());
+			configManager.setConfiguration(MaxCapeHotkeysConfig.GROUP, "applyNestedKeyPreset", false);
+		}
+		else if ("exportNestedKeyPreset".equals(event.getKey())
+			&& Boolean.parseBoolean(event.getNewValue()))
+		{
+			configManager.setConfiguration(MaxCapeHotkeysConfig.GROUP,
+				"nestedKeyPreset", exportNestedPreset());
+			configManager.setConfiguration(MaxCapeHotkeysConfig.GROUP, "exportNestedKeyPreset", false);
+		}
 	}
 
 	@Subscribe
@@ -327,30 +384,45 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		Set<Keybind> usedBindings = new LinkedHashSet<>();
 		Set<Character> reservedCharacters = reservedDestinationKeys();
 		List<String> automaticLabels = new ArrayList<>();
-		for (int index = 0; index < actionable.size(); index++)
+		Set<MenuEntry> automaticEntries = Collections.newSetFromMap(new IdentityHashMap<>());
+		// Shared actions (Home, Crafting Guild, etc.) take priority if a user
+		// assigns the same key to a nested-only action in the same menu.
+		for (int priority = 0; priority < 2; priority++)
 		{
-			String label = labels.get(index);
-			Keybind configured = configuredKeyForLabel(label);
-			if (configured == null)
+			for (int index = 0; index < actionable.size(); index++)
 			{
-				automaticLabels.add(label);
-				continue;
-			}
-			if (!Keybind.NOT_SET.equals(configured) && usedBindings.add(configured))
-			{
-				shortcutByEntry.put(actionable.get(index), configured);
-				reserveCharacter(configured, reservedCharacters);
+				String label = labels.get(index);
+				if ((priority == 0) != isSharedActionLabel(label))
+				{
+					continue;
+				}
+				Keybind configured = configuredKeyForLabel(label);
+				if (configured == null)
+				{
+					automaticLabels.add(label);
+					automaticEntries.add(actionable.get(index));
+				}
+				else if (!Keybind.NOT_SET.equals(configured) && usedBindings.add(configured))
+				{
+					shortcutByEntry.put(actionable.get(index), configured);
+					reserveCharacter(configured, reservedCharacters);
+				}
+				else if (!Keybind.NOT_SET.equals(configured))
+				{
+					automaticLabels.add(label);
+					automaticEntries.add(actionable.get(index));
+				}
 			}
 		}
 
 		Map<String, Character> automaticShortcuts = ShortcutAllocator.allocate(
 			automaticLabels,
-			ShortcutAllocator.parseOverrides(config.destinationOverrides()),
+			Collections.emptyMap(),
 			reservedCharacters);
 		for (int index = 0; index < actionable.size(); index++)
 		{
 			MenuEntry entry = actionable.get(index);
-			if (shortcutByEntry.containsKey(entry) || configuredKeyForLabel(labels.get(index)) != null)
+			if (!automaticEntries.contains(entry))
 			{
 				continue;
 			}
@@ -363,6 +435,29 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 
 		return shortcutByEntry;
+	}
+
+	private static boolean isSharedActionLabel(String label)
+	{
+		switch (ShortcutAllocator.normalize(label))
+		{
+			case "teleports":
+			case "home":
+			case "crafting guild":
+			case "guild teleports":
+			case "skilling areas":
+			case "poh portals":
+			case "spellbook":
+			case "features":
+			case "wear":
+			case "use":
+			case "drop":
+			case "remove":
+			case "examine":
+				return true;
+			default:
+				return false;
+		}
 	}
 
 	private void decorateNativeSubmenu(MenuEntry rootEntry, Menu submenu, RootAction rootAction)
@@ -590,9 +685,208 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				return config.removeKey();
 			case "examine":
 				return config.examineKey();
+			case "warrior s guild":
+			case "warriors guild":
+				return config.warriorsGuildKey();
+			case "fishing guild":
+				return config.fishingGuildKey();
+			case "farming guild":
+				return config.farmingGuildKey();
+			case "otto s grotto":
+			case "ottos grotto":
+				return config.ottosGrottoKey();
+			case "feldip hills":
+				return config.feldipHillsKey();
+			case "black chinchompas":
+				return config.blackChinchompasKey();
+			case "hunter guild":
+				return config.hunterGuildKey();
+			case "the pandemonium":
+			case "pandemonium":
+				return config.pandemoniumKey();
+			case "rimmington":
+				return config.rimmingtonKey();
+			case "taverley":
+				return config.taverleyKey();
+			case "pollnivneach":
+				return config.pollnivneachKey();
+			case "hosidius":
+				return config.hosidiusKey();
+			case "aldarin":
+				return config.aldarinKey();
+			case "rellekka":
+				return config.rellekkaKey();
+			case "brimhaven":
+				return config.brimhavenKey();
+			case "yanille":
+				return config.yanilleKey();
+			case "prifddinas":
+				return config.prifddinasKey();
+			case "standard":
+			case "standard spellbook":
+				return config.standardSpellbookKey();
+			case "magic cape":
+				return config.magicCapeKey();
+			case "ancient":
+			case "ancient magicks":
+			case "ancient spellbook":
+				return config.ancientSpellbookKey();
+			case "lunar":
+			case "lunar spellbook":
+				return config.lunarSpellbookKey();
+			case "arceuus":
+			case "arceuus spellbook":
+				return config.arceuusSpellbookKey();
+			case "teleport boat":
+			case "teleport boat pandemonium":
+				return config.teleportBoatKey();
+			case "rename boat":
+				return config.renameBoatKey();
 			default:
 				return null;
 		}
+	}
+
+	private void applyNestedPreset(String preset)
+	{
+		if (preset == null)
+		{
+			return;
+		}
+		for (String token : preset.split("[,;\\n]"))
+		{
+			String[] pair = token.split("=", 2);
+			if (pair.length != 2)
+			{
+				continue;
+			}
+			PresetAction action = presetAction(pair[0]);
+			Keybind keybind = parsePresetKey(pair[1]);
+			if (action != null && keybind != null)
+			{
+				configManager.setConfiguration(MaxCapeHotkeysConfig.GROUP,
+					action.configKey, keybind);
+			}
+		}
+	}
+
+	private String exportNestedPreset()
+	{
+		List<String> values = new ArrayList<>();
+		for (PresetAction action : PRESET_ACTIONS)
+		{
+			values.add(action.label + "=" + presetKey(action.configKey));
+		}
+		return String.join(", ", values);
+	}
+
+	private String presetKey(String configKey)
+	{
+		Keybind keybind;
+		switch (configKey)
+		{
+			case "homeKey": keybind = config.homeKey(); break;
+			case "craftingGuildKey": keybind = config.craftingGuildKey(); break;
+			case "warriorsGuildKey": keybind = config.warriorsGuildKey(); break;
+			case "fishingGuildKey": keybind = config.fishingGuildKey(); break;
+			case "farmingGuildKey": keybind = config.farmingGuildKey(); break;
+			case "ottosGrottoKey": keybind = config.ottosGrottoKey(); break;
+			case "feldipHillsKey": keybind = config.feldipHillsKey(); break;
+			case "blackChinchompasKey": keybind = config.blackChinchompasKey(); break;
+			case "hunterGuildKey": keybind = config.hunterGuildKey(); break;
+			case "pandemoniumKey": keybind = config.pandemoniumKey(); break;
+			case "rimmingtonKey": keybind = config.rimmingtonKey(); break;
+			case "taverleyKey": keybind = config.taverleyKey(); break;
+			case "pollnivneachKey": keybind = config.pollnivneachKey(); break;
+			case "hosidiusKey": keybind = config.hosidiusKey(); break;
+			case "aldarinKey": keybind = config.aldarinKey(); break;
+			case "rellekkaKey": keybind = config.rellekkaKey(); break;
+			case "brimhavenKey": keybind = config.brimhavenKey(); break;
+			case "yanilleKey": keybind = config.yanilleKey(); break;
+			case "prifddinasKey": keybind = config.prifddinasKey(); break;
+			case "magicCapeKey": keybind = config.magicCapeKey(); break;
+			case "standardSpellbookKey": keybind = config.standardSpellbookKey(); break;
+			case "ancientSpellbookKey": keybind = config.ancientSpellbookKey(); break;
+			case "lunarSpellbookKey": keybind = config.lunarSpellbookKey(); break;
+			case "arceuusSpellbookKey": keybind = config.arceuusSpellbookKey(); break;
+			case "teleportBoatKey": keybind = config.teleportBoatKey(); break;
+			case "renameBoatKey": keybind = config.renameBoatKey(); break;
+			default: keybind = Keybind.NOT_SET;
+		}
+		return keybind == null ? Keybind.NOT_SET.toString() : keybind.toString();
+	}
+
+	private static PresetAction presetAction(String label)
+	{
+		String normalized = ShortcutAllocator.normalize(label);
+		for (PresetAction action : PRESET_ACTIONS)
+		{
+			if (ShortcutAllocator.normalize(action.label).equals(normalized))
+			{
+				return action;
+			}
+		}
+		return null;
+	}
+
+	private static Keybind parsePresetKey(String value)
+	{
+		String text = value == null ? "" : value.trim();
+		if (text.isEmpty())
+		{
+			return null;
+		}
+		if ("not set".equalsIgnoreCase(text) || "none".equalsIgnoreCase(text))
+		{
+			return Keybind.NOT_SET;
+		}
+
+		int modifiers = 0;
+		String keyText = null;
+		for (String part : text.split("\\+"))
+		{
+			String token = part.trim();
+			if ("ctrl".equalsIgnoreCase(token) || "control".equalsIgnoreCase(token))
+			{
+				modifiers |= InputEvent.CTRL_DOWN_MASK;
+			}
+			else if ("alt".equalsIgnoreCase(token))
+			{
+				modifiers |= InputEvent.ALT_DOWN_MASK;
+			}
+			else if ("shift".equalsIgnoreCase(token))
+			{
+				modifiers |= InputEvent.SHIFT_DOWN_MASK;
+			}
+			else if ("meta".equalsIgnoreCase(token) || "windows".equalsIgnoreCase(token))
+			{
+				modifiers |= InputEvent.META_DOWN_MASK;
+			}
+			else
+			{
+				keyText = token;
+			}
+		}
+
+		int keyCode = KeyEvent.VK_UNDEFINED;
+		if (keyText != null && keyText.length() == 1)
+		{
+			keyCode = KeyEvent.getExtendedKeyCodeForChar(keyText.charAt(0));
+		}
+		else if (keyText != null)
+		{
+			for (int candidate = 0; candidate <= 1024; candidate++)
+			{
+				if (KeyEvent.getKeyText(candidate).equalsIgnoreCase(keyText))
+				{
+					keyCode = candidate;
+					break;
+				}
+			}
+		}
+		return keyCode == KeyEvent.VK_UNDEFINED && modifiers == 0
+			? null
+			: new Keybind(keyCode, modifiers);
 	}
 
 	private static void reserveCharacter(Keybind binding, Set<Character> reserved)
@@ -912,6 +1206,18 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			this.entry = entry;
 			this.originalOption = originalOption;
 			this.rootEntry = rootEntry;
+		}
+	}
+
+	private static final class PresetAction
+	{
+		private final String label;
+		private final String configKey;
+
+		private PresetAction(String label, String configKey)
+		{
+			this.label = label;
+			this.configKey = configKey;
 		}
 	}
 }

@@ -15,7 +15,9 @@ import net.runelite.api.events.MenuOpened;
 import net.runelite.api.ItemID;
 import net.runelite.client.RuneLite;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
 import net.runelite.client.config.Keybind;
+import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.externalplugins.ExternalPluginManager;
 import net.runelite.client.input.KeyManager;
 import org.junit.Before;
@@ -37,6 +39,7 @@ public class MaxCapeHotkeysPluginTest
 	private MaxCapeHotkeysPlugin plugin;
 	private Client client;
 	private Menu rootMenu;
+	private ConfigManager configManager;
 
 	public static void main(String[] args) throws Exception
 	{
@@ -50,6 +53,7 @@ public class MaxCapeHotkeysPluginTest
 		plugin = new MaxCapeHotkeysPlugin();
 		client = mock(Client.class);
 		rootMenu = mock(Menu.class);
+		configManager = mock(ConfigManager.class);
 		ClientThread clientThread = mock(ClientThread.class);
 		MaxCapeHotkeysConfig config = mock(MaxCapeHotkeysConfig.class);
 
@@ -57,6 +61,7 @@ public class MaxCapeHotkeysPluginTest
 		plugin.clientThread = clientThread;
 		plugin.keyManager = mock(KeyManager.class);
 		plugin.config = config;
+		plugin.configManager = configManager;
 
 		when(client.getMenu()).thenReturn(rootMenu);
 		when(client.isMenuOpen()).thenReturn(true);
@@ -77,12 +82,103 @@ public class MaxCapeHotkeysPluginTest
 		when(config.skillingAreasKey()).thenReturn(new Keybind(KeyEvent.VK_4, 0));
 		when(config.pohPortalsKey()).thenReturn(new Keybind(KeyEvent.VK_5, 0));
 		when(config.removeKey()).thenReturn(Keybind.NOT_SET);
-		when(config.destinationOverrides()).thenReturn("Hunter Guild=H");
+		when(config.hunterGuildKey()).thenReturn(new Keybind(KeyEvent.VK_H, 0));
+		when(config.warriorsGuildKey()).thenReturn(new Keybind(KeyEvent.VK_W, 0));
+		when(config.magicCapeKey()).thenReturn(new Keybind(KeyEvent.VK_M, 0));
+		when(config.standardSpellbookKey()).thenReturn(new Keybind(KeyEvent.VK_S, 0));
 		doAnswer(invocation ->
 		{
 			invocation.<Runnable>getArgument(0).run();
 			return null;
 		}).when(clientThread).invokeLater(any(Runnable.class));
+	}
+
+	@Test
+	public void dedicatedNestedKeyOverridesAutomaticShortcut()
+	{
+		when(plugin.config.hunterGuildKey()).thenReturn(new Keybind(KeyEvent.VK_J, 0));
+		MenuEntry hunter = entry("Hunter Guild", "", -1, MenuAction.CC_OP, null);
+		when(hunter.getParam0()).thenReturn(7);
+		when(hunter.getParam1()).thenReturn(1357);
+		when(hunter.getIdentifier()).thenReturn(13);
+		Menu submenu = mock(Menu.class);
+		when(submenu.getMenuEntries()).thenReturn(new MenuEntry[] {hunter});
+		MenuEntry teleports = entry("Teleports", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, submenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+
+		plugin.onMenuOpened(opened);
+		assertTrue(hunter.getOption().contains("[J]"));
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+		plugin.keyPressed(key(KeyEvent.VK_J, 'j'));
+		verify(client).menuAction(7, 1357, MenuAction.CC_OP, 13, -1,
+			"Hunter Guild", "");
+	}
+
+	@Test
+	public void sharedHomeKeyWinsCollisionAndNestedActionGetsFallback()
+	{
+		when(plugin.config.homeKey()).thenReturn(new Keybind(KeyEvent.VK_H, 0));
+		when(plugin.config.hunterGuildKey()).thenReturn(new Keybind(KeyEvent.VK_H, 0));
+		MenuEntry home = entry("Home", "", -1, MenuAction.CC_OP, null);
+		when(home.getParam0()).thenReturn(9);
+		when(home.getParam1()).thenReturn(8642);
+		when(home.getIdentifier()).thenReturn(14);
+		MenuEntry hunter = entry("Hunter Guild", "", -1, MenuAction.CC_OP, null);
+		Menu submenu = mock(Menu.class);
+		when(submenu.getMenuEntries()).thenReturn(new MenuEntry[] {home, hunter});
+		MenuEntry teleports = entry("Teleports", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, submenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+
+		plugin.onMenuOpened(opened);
+		assertTrue(home.getOption().contains("[H]"));
+		assertTrue(hunter.getOption().contains("[G]"));
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+		plugin.keyPressed(key(KeyEvent.VK_H, 'h'));
+		verify(client).menuAction(9, 8642, MenuAction.CC_OP, 14, -1, "Home", "");
+	}
+
+	@Test
+	public void pastedPresetUpdatesDedicatedActionSettings()
+	{
+		when(plugin.config.nestedKeyPreset())
+			.thenReturn("Home=H, Hunter Guild=J, Standard spellbook=Ctrl+S");
+		ConfigChanged changed = new ConfigChanged();
+		changed.setGroup(MaxCapeHotkeysConfig.GROUP);
+		changed.setKey("applyNestedKeyPreset");
+		changed.setNewValue("true");
+
+		plugin.onConfigChanged(changed);
+
+		verify(configManager).setConfiguration(MaxCapeHotkeysConfig.GROUP,
+			"homeKey", new Keybind(KeyEvent.VK_H, 0));
+		verify(configManager).setConfiguration(MaxCapeHotkeysConfig.GROUP,
+			"hunterGuildKey", new Keybind(KeyEvent.VK_J, 0));
+		verify(configManager).setConfiguration(MaxCapeHotkeysConfig.GROUP,
+			"standardSpellbookKey", new Keybind(KeyEvent.VK_S, java.awt.event.InputEvent.CTRL_DOWN_MASK));
+		verify(configManager).setConfiguration(MaxCapeHotkeysConfig.GROUP,
+			"applyNestedKeyPreset", false);
+	}
+
+	@Test
+	public void exportCreatesCopyablePresetText()
+	{
+		ConfigChanged changed = new ConfigChanged();
+		changed.setGroup(MaxCapeHotkeysConfig.GROUP);
+		changed.setKey("exportNestedKeyPreset");
+		changed.setNewValue("true");
+
+		plugin.onConfigChanged(changed);
+
+		ArgumentCaptor<String> exported = ArgumentCaptor.forClass(String.class);
+		verify(configManager).setConfiguration(
+			org.mockito.ArgumentMatchers.eq(MaxCapeHotkeysConfig.GROUP),
+			org.mockito.ArgumentMatchers.eq("nestedKeyPreset"), exported.capture());
+		assertTrue(exported.getValue().contains("Home=M"));
+		assertTrue(exported.getValue().contains("Hunter Guild=H"));
 	}
 
 	@Test

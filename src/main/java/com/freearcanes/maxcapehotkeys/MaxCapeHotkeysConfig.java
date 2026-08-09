@@ -43,6 +43,14 @@ public interface MaxCapeHotkeysConfig extends Config
 	)
 	String destinationSection = "destinations";
 
+	@ConfigSection(
+		name = "Share nested keys",
+		description = "Copy, paste, import, or export a nested-key layout",
+		position = 4,
+		closedByDefault = true
+	)
+	String sharingSection = "sharing";
+
 	@ConfigItem(
 		keyName = "shortcutColor",
 		name = "Shortcut color",
@@ -319,18 +327,105 @@ public interface MaxCapeHotkeysConfig extends Config
 		return Keybind.NOT_SET;
 	}
 
+	@ConfigItem(keyName = "warriorsGuildKey", name = "Warrior's Guild", description = "Warrior's Guild teleport", position = 0, section = destinationSection)
+	default Keybind warriorsGuildKey() { return new Keybind(KeyEvent.VK_W, 0); }
+
+	@ConfigItem(keyName = "fishingGuildKey", name = "Fishing Guild", description = "Fishing Guild teleport", position = 1, section = destinationSection)
+	default Keybind fishingGuildKey() { return new Keybind(KeyEvent.VK_F, 0); }
+
+	@ConfigItem(keyName = "farmingGuildKey", name = "Farming Guild", description = "Farming Guild teleport", position = 2, section = destinationSection)
+	default Keybind farmingGuildKey() { return new Keybind(KeyEvent.VK_A, 0); }
+
+	@ConfigItem(keyName = "ottosGrottoKey", name = "Otto's Grotto", description = "Otto's Grotto teleport", position = 3, section = destinationSection)
+	default Keybind ottosGrottoKey() { return new Keybind(KeyEvent.VK_O, 0); }
+
+	@ConfigItem(keyName = "feldipHillsKey", name = "Feldip Hills", description = "Feldip Hills teleport", position = 4, section = destinationSection)
+	default Keybind feldipHillsKey() { return new Keybind(KeyEvent.VK_E, 0); }
+
+	@ConfigItem(keyName = "blackChinchompasKey", name = "Black chinchompas", description = "Black chinchompas teleport", position = 5, section = destinationSection)
+	default Keybind blackChinchompasKey() { return new Keybind(KeyEvent.VK_B, 0); }
+
+	@ConfigItem(keyName = "hunterGuildKey", name = "Hunter Guild", description = "Hunter Guild teleport", position = 6, section = destinationSection)
+	default Keybind hunterGuildKey() { return new Keybind(KeyEvent.VK_H, 0); }
+
+	@ConfigItem(keyName = "pandemoniumKey", name = "The Pandemonium", description = "The Pandemonium teleport", position = 7, section = destinationSection)
+	default Keybind pandemoniumKey() { return new Keybind(KeyEvent.VK_P, 0); }
+
+	@ConfigItem(keyName = "rimmingtonKey", name = "Rimmington", description = "Rimmington POH portal", position = 8, section = destinationSection)
+	default Keybind rimmingtonKey() { return new Keybind(KeyEvent.VK_R, 0); }
+
+	@ConfigItem(keyName = "taverleyKey", name = "Taverley", description = "Taverley POH portal", position = 9, section = destinationSection)
+	default Keybind taverleyKey() { return new Keybind(KeyEvent.VK_T, 0); }
+
+	@ConfigItem(keyName = "pollnivneachKey", name = "Pollnivneach", description = "Pollnivneach POH portal", position = 10, section = destinationSection)
+	default Keybind pollnivneachKey() { return new Keybind(KeyEvent.VK_L, 0); }
+
+	@ConfigItem(keyName = "hosidiusKey", name = "Hosidius", description = "Hosidius POH portal", position = 11, section = destinationSection)
+	default Keybind hosidiusKey() { return new Keybind(KeyEvent.VK_S, 0); }
+
+	@ConfigItem(keyName = "aldarinKey", name = "Aldarin", description = "Aldarin POH portal", position = 12, section = destinationSection)
+	default Keybind aldarinKey() { return new Keybind(KeyEvent.VK_D, 0); }
+
+	@ConfigItem(keyName = "rellekkaKey", name = "Rellekka", description = "Rellekka POH portal", position = 13, section = destinationSection)
+	default Keybind rellekkaKey() { return new Keybind(KeyEvent.VK_K, 0); }
+
+	@ConfigItem(keyName = "brimhavenKey", name = "Brimhaven", description = "Brimhaven POH portal", position = 14, section = destinationSection)
+	default Keybind brimhavenKey() { return new Keybind(KeyEvent.VK_I, 0); }
+
+	@ConfigItem(keyName = "yanilleKey", name = "Yanille", description = "Yanille POH portal", position = 15, section = destinationSection)
+	default Keybind yanilleKey() { return new Keybind(KeyEvent.VK_Y, 0); }
+
+	@ConfigItem(keyName = "prifddinasKey", name = "Prifddinas", description = "Prifddinas POH portal", position = 16, section = destinationSection)
+	default Keybind prifddinasKey() { return new Keybind(KeyEvent.VK_N, 0); }
+
+	@ConfigItem(keyName = "magicCapeKey", name = "Magic cape", description = "Open the Magic cape spellbook choices", position = 17, section = destinationSection)
+	default Keybind magicCapeKey() { return new Keybind(KeyEvent.VK_M, 0); }
+
+	@ConfigItem(keyName = "standardSpellbookKey", name = "Standard spellbook", description = "Magic cape Standard spellbook swap", position = 18, section = destinationSection)
+	default Keybind standardSpellbookKey() { return new Keybind(KeyEvent.VK_S, 0); }
+
+	@ConfigItem(keyName = "ancientSpellbookKey", name = "Ancient Magicks", description = "Magic cape Ancient Magicks swap", position = 19, section = destinationSection)
+	default Keybind ancientSpellbookKey() { return new Keybind(KeyEvent.VK_A, 0); }
+
+	@ConfigItem(keyName = "lunarSpellbookKey", name = "Lunar spellbook", description = "Magic cape Lunar spellbook swap", position = 20, section = destinationSection)
+	default Keybind lunarSpellbookKey() { return new Keybind(KeyEvent.VK_L, 0); }
+
+	@ConfigItem(keyName = "arceuusSpellbookKey", name = "Arceuus spellbook", description = "Magic cape Arceuus spellbook swap", position = 21, section = destinationSection)
+	default Keybind arceuusSpellbookKey() { return new Keybind(KeyEvent.VK_R, 0); }
+
+	@ConfigItem(keyName = "teleportBoatKey", name = "Teleport Boat", description = "Teleport Boat feature", position = 22, section = destinationSection)
+	default Keybind teleportBoatKey() { return new Keybind(KeyEvent.VK_T, 0); }
+
+	@ConfigItem(keyName = "renameBoatKey", name = "Rename Boat", description = "Rename Boat feature", position = 23, section = destinationSection)
+	default Keybind renameBoatKey() { return new Keybind(KeyEvent.VK_R, 0); }
+
 	@ConfigItem(
-		keyName = "destinationOverrides",
-		name = "Nested action keys",
-		description = "Comma-separated Name=Key overrides. Unlisted actions receive an automatic unique key.",
+		keyName = "nestedKeyPreset",
+		name = "Nested-key preset",
+		description = "Paste a shared Name=Key layout here, or export your current layout to copy it",
 		position = 0,
-		section = destinationSection
+		section = sharingSection
 	)
-	default String destinationOverrides()
+	default String nestedKeyPreset()
 	{
-		return "Warrior's Guild=W, Fishing Guild=F, Crafting Guild=C, Farming Guild=A, "
-			+ "Otto's Grotto=O, Feldip Hills=E, Black chinchompas=B, Hunter Guild=H, "
-			+ "The Pandemonium=P, Home=M, Rimmington=R, Taverley=T, Pollnivneach=L, "
-			+ "Hosidius=S, Aldarin=D, Rellekka=K, Brimhaven=I, Yanille=Y, Prifddinas=N";
+		return "Home=M, Crafting Guild=C, Warrior's Guild=W, Fishing Guild=F, Farming Guild=A, Hunter Guild=H";
 	}
+
+	@ConfigItem(
+		keyName = "applyNestedKeyPreset",
+		name = "Apply pasted preset",
+		description = "Turn on once to import the pasted nested-key preset",
+		position = 1,
+		section = sharingSection
+	)
+	default boolean applyNestedKeyPreset() { return false; }
+
+	@ConfigItem(
+		keyName = "exportNestedKeyPreset",
+		name = "Export current keys",
+		description = "Turn on once to replace the preset text with your current nested keys",
+		position = 2,
+		section = sharingSection
+	)
+	default boolean exportNestedKeyPreset() { return false; }
 }
