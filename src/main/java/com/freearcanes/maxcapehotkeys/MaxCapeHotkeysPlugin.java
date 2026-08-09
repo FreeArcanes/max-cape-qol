@@ -36,7 +36,7 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 
 @PluginDescriptor(
-	name = "Max Cape Hotkeys",
+	name = "Max Cape QOL",
 	description = "Navigate inventory and equipped Max cape menus with keyboard shortcuts",
 	tags = {"max", "cape", "teleport", "spellbook", "hotkey", "keyboard", "menu"}
 )

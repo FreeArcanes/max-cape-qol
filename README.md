@@ -1,4 +1,4 @@
-# Max Cape Hotkeys
+# Max Cape QOL
 
 Keyboard navigation for the inventory and equipped Max cape right-click menus.
 
