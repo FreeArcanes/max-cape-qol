@@ -7,12 +7,13 @@ Keyboard navigation for the inventory and equipped Max cape right-click menus.
 3. Press the shortcut displayed beside the destination or feature.
 
 For example, right-click an inventory cape, press `1`, then press `H` for Hunter
-Guild. When the cape is equipped, the defaults are `1` for Home, `2` for
-Crafting Guild, `3` for Guild Teleports, `4` for Skilling Areas, `5` for POH
-Portals, `6` for Spellbook, and `7` for Features.
+Guild. When the cape is equipped, the shared defaults are `M` for Home, `C` for
+Crafting Guild, `G` for Guild Teleports, `4` for Skilling Areas, `5` for POH
+Portals, `2` for Spellbook, and `3` for Features.
 
-Every inventory and equipped root option has its own keybind input in the
-RuneLite settings panel. Wear, Use, Drop, Remove, and Examine are disabled by
+Every action has one keybind input shared across the inventory and equipped
+menus. For example, changing Home, Spellbook, or Features changes that action
+everywhere it appears. Wear, Use, Drop, Remove, and Examine are disabled by
 default but can be assigned explicitly. Press `0` or Backspace to return from a
 submenu. Nested menus are handled recursively, so feature actions such as Magic
 cape spellbook swapping receive shortcuts too. At deeper levels, `0` or
@@ -20,7 +21,7 @@ Backspace returns one menu at a time. The plugin only captures keys while a
 matching Max cape menu is open.
 
 Shortcut colors are configurable. Use one global color, or enable **Use
-individual colors** and expand **Individual menu colors** to choose separate
+individual colors** and expand **Individual action colors** to choose separate
 colors for Teleports, Guild Teleports, Skilling Areas, POH Portals, Spellbook,
 Features, Home, and Crafting Guild. Destination letters inherit the color of
 the submenu they belong to.

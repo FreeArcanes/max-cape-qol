@@ -15,13 +15,13 @@ public interface MaxCapeHotkeysConfig extends Config
 
 	@ConfigSection(
 		name = "Shortcut colors",
-		description = "Choose one shortcut color or enable colors by menu",
+		description = "Choose one shortcut color or enable colors by action",
 		position = 0
 	)
 	String appearanceSection = "appearance";
 
 	@ConfigSection(
-		name = "Individual menu colors",
+		name = "Individual action colors",
 		description = "Colors used when individual colors are enabled",
 		position = 1,
 		closedByDefault = true
@@ -29,23 +29,16 @@ public interface MaxCapeHotkeysConfig extends Config
 	String individualColorsSection = "individualColors";
 
 	@ConfigSection(
-		name = "Inventory right-click menu",
-		description = "Keys shown when the Max cape is in your inventory",
+		name = "Max cape actions",
+		description = "One key per action across inventory and equipped Max cape menus",
 		position = 2
 	)
-	String inventorySection = "inventory";
+	String actionsSection = "actions";
 
 	@ConfigSection(
-		name = "Equipped right-click menu",
-		description = "Keys shown when the Max cape is equipped",
-		position = 3
-	)
-	String equippedSection = "equipped";
-
-	@ConfigSection(
-		name = "Submenu destinations",
-		description = "Optional destination overrides; all other destinations receive automatic keys",
-		position = 4,
+		name = "Nested actions",
+		description = "Optional overrides for dynamically discovered nested actions",
+		position = 3,
 		closedByDefault = true
 	)
 	String destinationSection = "destinations";
@@ -65,7 +58,7 @@ public interface MaxCapeHotkeysConfig extends Config
 	@ConfigItem(
 		keyName = "useIndividualColors",
 		name = "Use individual colors",
-		description = "Use a separate shortcut color for each Max cape menu",
+		description = "Use a separate shortcut color for each Max cape action",
 		position = 1,
 		section = appearanceSection
 	)
@@ -75,70 +68,46 @@ public interface MaxCapeHotkeysConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "inventoryTeleportsColor",
-		name = "Inventory: Teleports",
-		description = "Color for Teleports and its destination shortcuts",
+		keyName = "teleportsColor",
+		name = "Teleports",
+		description = "Color for Teleports and its nested actions",
 		position = 0,
 		section = individualColorsSection
 	)
-	default Color inventoryTeleportsColor()
+	default Color teleportsColor()
 	{
 		return new Color(0x4FC3F7);
 	}
 
 	@ConfigItem(
-		keyName = "inventorySpellbookColor",
-		name = "Inventory: Spellbook",
-		description = "Color for Spellbook and its submenu shortcuts",
+		keyName = "homeColor",
+		name = "Home",
+		description = "Color for the Home teleport",
 		position = 1,
 		section = individualColorsSection
 	)
-	default Color inventorySpellbookColor()
-	{
-		return new Color(0xBA68C8);
-	}
-
-	@ConfigItem(
-		keyName = "inventoryFeaturesColor",
-		name = "Inventory: Features",
-		description = "Color for Features and its submenu shortcuts",
-		position = 2,
-		section = individualColorsSection
-	)
-	default Color inventoryFeaturesColor()
-	{
-		return new Color(0xFFD54F);
-	}
-
-	@ConfigItem(
-		keyName = "equippedHomeColor",
-		name = "Equipped: Home",
-		description = "Color for the equipped Home teleport shortcut",
-		position = 3,
-		section = individualColorsSection
-	)
-	default Color equippedHomeColor()
+	default Color homeColor()
 	{
 		return new Color(0x81C784);
 	}
 
 	@ConfigItem(
-		keyName = "equippedCraftingGuildColor",
-		name = "Equipped: Crafting Guild",
-		description = "Color for the equipped Crafting Guild teleport shortcut",
-		position = 4,
+		keyName = "craftingGuildColor",
+		name = "Crafting Guild",
+		description = "Color for the Crafting Guild teleport",
+		position = 2,
 		section = individualColorsSection
 	)
-	default Color equippedCraftingGuildColor()
+	default Color craftingGuildColor()
 	{
 		return new Color(0xFFB74D);
 	}
 
 	@ConfigItem(
 		keyName = "guildTeleportsColor",
-		name = "Equipped: Guild Teleports",
-		description = "Color for Guild Teleports and its destination shortcuts",
-		position = 5,
+		name = "Guild Teleports",
+		description = "Color for Guild Teleports and its nested actions",
+		position = 3,
 		section = individualColorsSection
 	)
 	default Color guildTeleportsColor()
@@ -148,9 +117,9 @@ public interface MaxCapeHotkeysConfig extends Config
 
 	@ConfigItem(
 		keyName = "skillingAreasColor",
-		name = "Equipped: Skilling Areas",
-		description = "Color for Skilling Areas and its destination shortcuts",
-		position = 6,
+		name = "Skilling Areas",
+		description = "Color for Skilling Areas and its nested actions",
+		position = 4,
 		section = individualColorsSection
 	)
 	default Color skillingAreasColor()
@@ -160,9 +129,9 @@ public interface MaxCapeHotkeysConfig extends Config
 
 	@ConfigItem(
 		keyName = "pohPortalsColor",
-		name = "Equipped: POH Portals",
-		description = "Color for POH Portals and its destination shortcuts",
-		position = 7,
+		name = "POH Portals",
+		description = "Color for POH Portals and its nested actions",
+		position = 5,
 		section = individualColorsSection
 	)
 	default Color pohPortalsColor()
@@ -171,25 +140,25 @@ public interface MaxCapeHotkeysConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "equippedSpellbookColor",
-		name = "Equipped: Spellbook",
-		description = "Color for the equipped Spellbook menu and its shortcuts",
-		position = 8,
+		keyName = "spellbookColor",
+		name = "Spellbook",
+		description = "Color for Spellbook and its nested actions",
+		position = 6,
 		section = individualColorsSection
 	)
-	default Color equippedSpellbookColor()
+	default Color spellbookColor()
 	{
 		return new Color(0x9575CD);
 	}
 
 	@ConfigItem(
-		keyName = "equippedFeaturesColor",
-		name = "Equipped: Features",
-		description = "Color for the equipped Features menu and its shortcuts",
-		position = 9,
+		keyName = "featuresColor",
+		name = "Features",
+		description = "Color for Features and its nested actions",
+		position = 7,
 		section = individualColorsSection
 	)
-	default Color equippedFeaturesColor()
+	default Color featuresColor()
 	{
 		return new Color(0xFFF176);
 	}
@@ -197,9 +166,9 @@ public interface MaxCapeHotkeysConfig extends Config
 	@ConfigItem(
 		keyName = "teleportsKey",
 		name = "Teleports",
-		description = "Open Teleports from the inventory Max cape menu",
+		description = "Open the Max cape Teleports menu",
 		position = 0,
-		section = inventorySection
+		section = actionsSection
 	)
 	default Keybind teleportsKey()
 	{
@@ -207,119 +176,47 @@ public interface MaxCapeHotkeysConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "spellbookKey",
-		name = "Spellbook",
-		description = "Open Spellbook from the inventory Max cape menu",
-		position = 1,
-		section = inventorySection
-	)
-	default Keybind spellbookKey()
-	{
-		return new Keybind(KeyEvent.VK_2, 0);
-	}
-
-	@ConfigItem(
-		keyName = "featuresKey",
-		name = "Features",
-		description = "Open Features from the inventory Max cape menu",
-		position = 2,
-		section = inventorySection
-	)
-	default Keybind featuresKey()
-	{
-		return new Keybind(KeyEvent.VK_3, 0);
-	}
-
-	@ConfigItem(
-		keyName = "inventoryWearKey",
-		name = "Wear",
-		description = "Wear the inventory Max cape; disabled by default",
-		position = 3,
-		section = inventorySection
-	)
-	default Keybind inventoryWearKey()
-	{
-		return Keybind.NOT_SET;
-	}
-
-	@ConfigItem(
-		keyName = "inventoryUseKey",
-		name = "Use",
-		description = "Select Use on the inventory Max cape; disabled by default",
-		position = 4,
-		section = inventorySection
-	)
-	default Keybind inventoryUseKey()
-	{
-		return Keybind.NOT_SET;
-	}
-
-	@ConfigItem(
-		keyName = "inventoryDropKey",
-		name = "Drop",
-		description = "Drop the inventory Max cape; disabled by default",
-		position = 5,
-		section = inventorySection
-	)
-	default Keybind inventoryDropKey()
-	{
-		return Keybind.NOT_SET;
-	}
-
-	@ConfigItem(
-		keyName = "inventoryExamineKey",
-		name = "Examine",
-		description = "Examine the inventory Max cape; disabled by default",
-		position = 6,
-		section = inventorySection
-	)
-	default Keybind inventoryExamineKey()
-	{
-		return Keybind.NOT_SET;
-	}
-
-	@ConfigItem(
-		keyName = "equippedHomeKey",
+		keyName = "homeKey",
 		name = "Home",
-		description = "Use the equipped Max cape Home teleport",
-		position = 0,
-		section = equippedSection
+		description = "Use the Max cape Home teleport wherever it appears",
+		position = 1,
+		section = actionsSection
 	)
-	default Keybind equippedHomeKey()
+	default Keybind homeKey()
 	{
-		return new Keybind(KeyEvent.VK_1, 0);
+		return new Keybind(KeyEvent.VK_M, 0);
 	}
 
 	@ConfigItem(
-		keyName = "equippedCraftingGuildKey",
+		keyName = "craftingGuildKey",
 		name = "Crafting Guild",
-		description = "Use the equipped Max cape Crafting Guild teleport",
-		position = 1,
-		section = equippedSection
+		description = "Use the Crafting Guild teleport wherever it appears",
+		position = 2,
+		section = actionsSection
 	)
-	default Keybind equippedCraftingGuildKey()
+	default Keybind craftingGuildKey()
 	{
-		return new Keybind(KeyEvent.VK_2, 0);
+		return new Keybind(KeyEvent.VK_C, 0);
 	}
 
 	@ConfigItem(
 		keyName = "guildTeleportsKey",
 		name = "Guild Teleports",
-		description = "Open Guild Teleports from the equipped Max cape menu",
-		position = 2,
-		section = equippedSection
+		description = "Open Guild Teleports",
+		position = 3,
+		section = actionsSection
 	)
 	default Keybind guildTeleportsKey()
 	{
-		return new Keybind(KeyEvent.VK_3, 0);
+		return new Keybind(KeyEvent.VK_G, 0);
 	}
 
 	@ConfigItem(
 		keyName = "skillingAreasKey",
 		name = "Skilling Areas",
-		description = "Open Skilling Areas from the equipped Max cape menu",
-		position = 3,
-		section = equippedSection
+		description = "Open Skilling Areas",
+		position = 4,
+		section = actionsSection
 	)
 	default Keybind skillingAreasKey()
 	{
@@ -329,9 +226,9 @@ public interface MaxCapeHotkeysConfig extends Config
 	@ConfigItem(
 		keyName = "pohPortalsKey",
 		name = "POH Portals",
-		description = "Open POH Portals from the equipped Max cape menu",
-		position = 4,
-		section = equippedSection
+		description = "Open POH Portals",
+		position = 5,
+		section = actionsSection
 	)
 	default Keybind pohPortalsKey()
 	{
@@ -339,57 +236,93 @@ public interface MaxCapeHotkeysConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "equippedSpellbookKey",
+		keyName = "spellbookKey",
 		name = "Spellbook",
-		description = "Open Spellbook from the equipped Max cape menu",
-		position = 5,
-		section = equippedSection
-	)
-	default Keybind equippedSpellbookKey()
-	{
-		return new Keybind(KeyEvent.VK_6, 0);
-	}
-
-	@ConfigItem(
-		keyName = "equippedFeaturesKey",
-		name = "Features",
-		description = "Open Features from the equipped Max cape menu",
+		description = "Open Spellbook wherever it appears",
 		position = 6,
-		section = equippedSection
+		section = actionsSection
 	)
-	default Keybind equippedFeaturesKey()
+	default Keybind spellbookKey()
 	{
-		return new Keybind(KeyEvent.VK_7, 0);
+		return new Keybind(KeyEvent.VK_2, 0);
 	}
 
 	@ConfigItem(
-		keyName = "equippedRemoveKey",
-		name = "Remove",
-		description = "Remove the equipped Max cape; disabled by default",
+		keyName = "featuresKey",
+		name = "Features",
+		description = "Open Features wherever it appears",
 		position = 7,
-		section = equippedSection
+		section = actionsSection
 	)
-	default Keybind equippedRemoveKey()
+	default Keybind featuresKey()
+	{
+		return new Keybind(KeyEvent.VK_3, 0);
+	}
+
+	@ConfigItem(
+		keyName = "wearKey",
+		name = "Wear",
+		description = "Wear the Max cape; disabled by default",
+		position = 8,
+		section = actionsSection
+	)
+	default Keybind wearKey()
 	{
 		return Keybind.NOT_SET;
 	}
 
 	@ConfigItem(
-		keyName = "equippedExamineKey",
-		name = "Examine",
-		description = "Examine the equipped Max cape; disabled by default",
-		position = 8,
-		section = equippedSection
+		keyName = "useKey",
+		name = "Use",
+		description = "Select Use on the Max cape; disabled by default",
+		position = 9,
+		section = actionsSection
 	)
-	default Keybind equippedExamineKey()
+	default Keybind useKey()
+	{
+		return Keybind.NOT_SET;
+	}
+
+	@ConfigItem(
+		keyName = "dropKey",
+		name = "Drop",
+		description = "Drop the Max cape; disabled by default",
+		position = 10,
+		section = actionsSection
+	)
+	default Keybind dropKey()
+	{
+		return Keybind.NOT_SET;
+	}
+
+	@ConfigItem(
+		keyName = "removeKey",
+		name = "Remove",
+		description = "Remove the equipped Max cape; disabled by default",
+		position = 11,
+		section = actionsSection
+	)
+	default Keybind removeKey()
+	{
+		return Keybind.NOT_SET;
+	}
+
+	@ConfigItem(
+		keyName = "examineKey",
+		name = "Examine",
+		description = "Examine the Max cape; disabled by default",
+		position = 12,
+		section = actionsSection
+	)
+	default Keybind examineKey()
 	{
 		return Keybind.NOT_SET;
 	}
 
 	@ConfigItem(
 		keyName = "destinationOverrides",
-		name = "Destination keys",
-		description = "Comma-separated Name=Key overrides. Unlisted entries receive an automatic unique key.",
+		name = "Nested action keys",
+		description = "Comma-separated Name=Key overrides. Unlisted actions receive an automatic unique key.",
 		position = 0,
 		section = destinationSection
 	)

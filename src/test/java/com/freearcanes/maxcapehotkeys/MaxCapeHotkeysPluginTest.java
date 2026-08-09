@@ -4,6 +4,9 @@ import java.awt.Color;
 import java.awt.event.KeyEvent;
 import java.util.concurrent.atomic.AtomicReference;
 import net.runelite.api.Client;
+import net.runelite.api.InventoryID;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
@@ -64,19 +67,16 @@ public class MaxCapeHotkeysPluginTest
 		when(config.useIndividualColors()).thenReturn(false);
 		when(config.spellbookKey()).thenReturn(new Keybind(KeyEvent.VK_2, 0));
 		when(config.featuresKey()).thenReturn(new Keybind(KeyEvent.VK_3, 0));
-		when(config.inventoryWearKey()).thenReturn(Keybind.NOT_SET);
-		when(config.inventoryUseKey()).thenReturn(Keybind.NOT_SET);
-		when(config.inventoryDropKey()).thenReturn(Keybind.NOT_SET);
-		when(config.inventoryExamineKey()).thenReturn(Keybind.NOT_SET);
-		when(config.equippedHomeKey()).thenReturn(new Keybind(KeyEvent.VK_1, 0));
-		when(config.equippedCraftingGuildKey()).thenReturn(new Keybind(KeyEvent.VK_2, 0));
-		when(config.guildTeleportsKey()).thenReturn(new Keybind(KeyEvent.VK_3, 0));
+		when(config.wearKey()).thenReturn(Keybind.NOT_SET);
+		when(config.useKey()).thenReturn(Keybind.NOT_SET);
+		when(config.dropKey()).thenReturn(Keybind.NOT_SET);
+		when(config.examineKey()).thenReturn(Keybind.NOT_SET);
+		when(config.homeKey()).thenReturn(new Keybind(KeyEvent.VK_M, 0));
+		when(config.craftingGuildKey()).thenReturn(new Keybind(KeyEvent.VK_C, 0));
+		when(config.guildTeleportsKey()).thenReturn(new Keybind(KeyEvent.VK_G, 0));
 		when(config.skillingAreasKey()).thenReturn(new Keybind(KeyEvent.VK_4, 0));
 		when(config.pohPortalsKey()).thenReturn(new Keybind(KeyEvent.VK_5, 0));
-		when(config.equippedSpellbookKey()).thenReturn(new Keybind(KeyEvent.VK_6, 0));
-		when(config.equippedFeaturesKey()).thenReturn(new Keybind(KeyEvent.VK_7, 0));
-		when(config.equippedRemoveKey()).thenReturn(Keybind.NOT_SET);
-		when(config.equippedExamineKey()).thenReturn(Keybind.NOT_SET);
+		when(config.removeKey()).thenReturn(Keybind.NOT_SET);
 		when(config.destinationOverrides()).thenReturn("Hunter Guild=H");
 		doAnswer(invocation ->
 		{
@@ -89,7 +89,7 @@ public class MaxCapeHotkeysPluginTest
 	public void individualMenuColorAppliesToRootAndDestinations()
 	{
 		when(plugin.config.useIndividualColors()).thenReturn(true);
-		when(plugin.config.inventoryTeleportsColor()).thenReturn(new Color(0x123456));
+		when(plugin.config.teleportsColor()).thenReturn(new Color(0x123456));
 
 		MenuEntry hunter = entry("Hunter Guild", "", -1, MenuAction.CC_OP, null);
 		Menu teleportSubmenu = mock(Menu.class);
@@ -147,6 +147,11 @@ public class MaxCapeHotkeysPluginTest
 	@Test
 	public void equippedDirectAndSubmenuActionsUseTheirOwnKeys()
 	{
+		ItemContainer equipment = mock(ItemContainer.class);
+		Item equippedCape = new Item(ItemID.MAX_CAPE, 1);
+		when(client.getItemContainer(InventoryID.EQUIPMENT)).thenReturn(equipment);
+		when(equipment.getItem(1)).thenReturn(equippedCape);
+
 		MenuEntry warrior = entry("Warrior's Guild", "", -1, MenuAction.CC_OP, null);
 		when(warrior.getParam0()).thenReturn(6);
 		when(warrior.getParam1()).thenReturn(4321);
@@ -154,9 +159,9 @@ public class MaxCapeHotkeysPluginTest
 
 		Menu guildSubmenu = mock(Menu.class);
 		when(guildSubmenu.getMenuEntries()).thenReturn(new MenuEntry[] {warrior});
-		MenuEntry guildTeleports = entry("Guild Teleports", "Max cape", ItemID.MAX_CAPE,
+		MenuEntry guildTeleports = entry("Guild Teleports", "", -1,
 			MenuAction.CC_OP, guildSubmenu);
-		MenuEntry home = entry("Home", "Max cape", ItemID.MAX_CAPE,
+		MenuEntry home = entry("Home", "", -1,
 			MenuAction.CC_OP, null);
 		when(home.getParam0()).thenReturn(1);
 		when(home.getParam1()).thenReturn(2222);
@@ -167,19 +172,47 @@ public class MaxCapeHotkeysPluginTest
 		opened.setMenuEntries(new MenuEntry[] {cancel, guildTeleports, home});
 		plugin.onMenuOpened(opened);
 
-		assertTrue(home.getOption().contains("[1]"));
-		assertTrue(guildTeleports.getOption().contains("[3]"));
+		assertTrue(home.getOption().contains("[M]"));
+		assertTrue(guildTeleports.getOption().contains("[G]"));
 
-		plugin.keyPressed(key(KeyEvent.VK_3, '3'));
+		plugin.keyPressed(key(KeyEvent.VK_G, 'g'));
 		ArgumentCaptor<MenuEntry[]> visible = ArgumentCaptor.forClass(MenuEntry[].class);
 		verify(rootMenu, org.mockito.Mockito.atLeastOnce()).setMenuEntries(visible.capture());
 		assertTrue(java.util.Arrays.stream(visible.getValue())
 			.anyMatch(entry -> entry.getOption().contains("Warrior's Guild")));
 
 		plugin.keyPressed(key(KeyEvent.VK_0, '0'));
+		plugin.keyPressed(key(KeyEvent.VK_M, 'm'));
+		verify(client).menuAction(1, 2222, MenuAction.CC_OP, 3, -1,
+			"Home", "");
+	}
+
+	@Test
+	public void homeUsesTheSameConfiguredKeyInsideInventoryTeleports()
+	{
+		MenuEntry home = entry("Home", "", -1, MenuAction.CC_OP, null);
+		when(home.getParam0()).thenReturn(2);
+		when(home.getParam1()).thenReturn(3333);
+		when(home.getIdentifier()).thenReturn(4);
+
+		Menu teleportsSubmenu = mock(Menu.class);
+		when(teleportsSubmenu.getMenuEntries()).thenReturn(new MenuEntry[] {home});
+		MenuEntry teleports = entry("Teleports", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, teleportsSubmenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+
+		plugin.onMenuOpened(opened);
 		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
-		verify(client).menuAction(1, 2222, MenuAction.CC_OP, 3, ItemID.MAX_CAPE,
-			"Home", "Max cape");
+
+		ArgumentCaptor<MenuEntry[]> visible = ArgumentCaptor.forClass(MenuEntry[].class);
+		verify(rootMenu, org.mockito.Mockito.atLeastOnce()).setMenuEntries(visible.capture());
+		assertTrue(java.util.Arrays.stream(visible.getValue())
+			.anyMatch(entry -> entry.getOption().contains("[M]")
+				&& entry.getOption().contains("Home")));
+
+		plugin.keyPressed(key(KeyEvent.VK_M, 'm'));
+		verify(client).menuAction(2, 3333, MenuAction.CC_OP, 4, -1, "Home", "");
 	}
 
 	@Test
