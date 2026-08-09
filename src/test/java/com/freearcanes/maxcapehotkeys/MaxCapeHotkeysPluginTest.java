@@ -61,12 +61,63 @@ public class MaxCapeHotkeysPluginTest
 		when(config.teleportsKey()).thenReturn(new Keybind(KeyEvent.VK_1, 0));
 		when(config.spellbookKey()).thenReturn(new Keybind(KeyEvent.VK_2, 0));
 		when(config.featuresKey()).thenReturn(new Keybind(KeyEvent.VK_3, 0));
+		when(config.inventoryWearKey()).thenReturn(Keybind.NOT_SET);
+		when(config.inventoryUseKey()).thenReturn(Keybind.NOT_SET);
+		when(config.inventoryDropKey()).thenReturn(Keybind.NOT_SET);
+		when(config.inventoryExamineKey()).thenReturn(Keybind.NOT_SET);
+		when(config.equippedHomeKey()).thenReturn(new Keybind(KeyEvent.VK_1, 0));
+		when(config.equippedCraftingGuildKey()).thenReturn(new Keybind(KeyEvent.VK_2, 0));
+		when(config.guildTeleportsKey()).thenReturn(new Keybind(KeyEvent.VK_3, 0));
+		when(config.skillingAreasKey()).thenReturn(new Keybind(KeyEvent.VK_4, 0));
+		when(config.pohPortalsKey()).thenReturn(new Keybind(KeyEvent.VK_5, 0));
+		when(config.equippedSpellbookKey()).thenReturn(new Keybind(KeyEvent.VK_6, 0));
+		when(config.equippedFeaturesKey()).thenReturn(new Keybind(KeyEvent.VK_7, 0));
+		when(config.equippedRemoveKey()).thenReturn(Keybind.NOT_SET);
+		when(config.equippedExamineKey()).thenReturn(Keybind.NOT_SET);
 		when(config.destinationOverrides()).thenReturn("Hunter Guild=H");
 		doAnswer(invocation ->
 		{
 			invocation.<Runnable>getArgument(0).run();
 			return null;
 		}).when(clientThread).invokeLater(any(Runnable.class));
+	}
+
+	@Test
+	public void equippedDirectAndSubmenuActionsUseTheirOwnKeys()
+	{
+		MenuEntry warrior = entry("Warrior's Guild", "", -1, MenuAction.CC_OP, null);
+		when(warrior.getParam0()).thenReturn(6);
+		when(warrior.getParam1()).thenReturn(4321);
+		when(warrior.getIdentifier()).thenReturn(9);
+
+		Menu guildSubmenu = mock(Menu.class);
+		when(guildSubmenu.getMenuEntries()).thenReturn(new MenuEntry[] {warrior});
+		MenuEntry guildTeleports = entry("Guild Teleports", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, guildSubmenu);
+		MenuEntry home = entry("Home", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, null);
+		when(home.getParam0()).thenReturn(1);
+		when(home.getParam1()).thenReturn(2222);
+		when(home.getIdentifier()).thenReturn(3);
+		MenuEntry cancel = entry("Cancel", "", -1, MenuAction.CANCEL, null);
+
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {cancel, guildTeleports, home});
+		plugin.onMenuOpened(opened);
+
+		assertTrue(home.getOption().contains("[1]"));
+		assertTrue(guildTeleports.getOption().contains("[3]"));
+
+		plugin.keyPressed(key(KeyEvent.VK_3, '3'));
+		ArgumentCaptor<MenuEntry[]> visible = ArgumentCaptor.forClass(MenuEntry[].class);
+		verify(rootMenu, org.mockito.Mockito.atLeastOnce()).setMenuEntries(visible.capture());
+		assertTrue(java.util.Arrays.stream(visible.getValue())
+			.anyMatch(entry -> entry.getOption().contains("Warrior's Guild")));
+
+		plugin.keyPressed(key(KeyEvent.VK_0, '0'));
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+		verify(client).menuAction(1, 2222, MenuAction.CC_OP, 3, ItemID.MAX_CAPE,
+			"Home", "Max cape");
 	}
 
 	@Test
