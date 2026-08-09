@@ -111,6 +111,40 @@ public class MaxCapeHotkeysPluginTest
 	}
 
 	@Test
+	public void nestedFeatureMenuCanActivateMagicCapeSpellbookChoice()
+	{
+		MenuEntry standard = entry("Standard spellbook", "", -1, MenuAction.CC_OP, null);
+		when(standard.getParam0()).thenReturn(8);
+		when(standard.getParam1()).thenReturn(9876);
+		when(standard.getIdentifier()).thenReturn(12);
+
+		Menu magicSubmenu = mock(Menu.class);
+		when(magicSubmenu.getMenuEntries()).thenReturn(new MenuEntry[] {standard});
+		MenuEntry magicCape = entry("Magic cape", "", -1, MenuAction.CC_OP, magicSubmenu);
+		Menu featuresSubmenu = mock(Menu.class);
+		when(featuresSubmenu.getMenuEntries()).thenReturn(new MenuEntry[] {magicCape});
+		MenuEntry features = entry("Features", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, featuresSubmenu);
+		MenuEntry wear = entry("Wear", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.ITEM_SECOND_OPTION, null);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {features, wear});
+
+		plugin.onMenuOpened(opened);
+		plugin.keyPressed(key(KeyEvent.VK_3, '3'));
+		plugin.keyPressed(key(KeyEvent.VK_M, 'm'));
+
+		ArgumentCaptor<MenuEntry[]> visible = ArgumentCaptor.forClass(MenuEntry[].class);
+		verify(rootMenu, org.mockito.Mockito.atLeastOnce()).setMenuEntries(visible.capture());
+		assertTrue(java.util.Arrays.stream(visible.getValue())
+			.anyMatch(entry -> entry.getOption().contains("Standard spellbook")));
+
+		plugin.keyPressed(key(KeyEvent.VK_S, 's'));
+		verify(client).menuAction(8, 9876, MenuAction.CC_OP, 12, -1,
+			"Standard spellbook", "");
+	}
+
+	@Test
 	public void equippedDirectAndSubmenuActionsUseTheirOwnKeys()
 	{
 		MenuEntry warrior = entry("Warrior's Guild", "", -1, MenuAction.CC_OP, null);

@@ -3,8 +3,10 @@ package com.freearcanes.maxcapehotkeys;
 import com.google.inject.Provides;
 import java.awt.Color;
 import java.awt.event.KeyEvent;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -53,6 +55,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private final Map<MenuEntry, String> originalOptions = new IdentityHashMap<>();
 	private final Map<MenuEntry, RootAction> rootActions = new LinkedHashMap<>();
 	private final Map<Integer, DestinationAction> destinationsByKey = new LinkedHashMap<>();
+	private final Deque<MenuEntry> submenuPath = new ArrayDeque<>();
 	private MenuEntry[] rootEntries;
 	private MenuEntry cancelEntry;
 	private MenuContext menuContext;
@@ -153,7 +156,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			suppressNextTyped = true;
 			if (rootEntry.getSubMenu() != null)
 			{
-				clientThread.invokeLater(() -> showSubmenu(rootEntry));
+				clientThread.invokeLater(() -> openRootSubmenu(rootEntry));
 			}
 			else
 			{
@@ -174,7 +177,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		{
 			event.consume();
 			suppressNextTyped = true;
-			clientThread.invokeLater(this::showRoot);
+			clientThread.invokeLater(this::goBack);
 			return;
 		}
 
@@ -188,7 +191,14 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		{
 			event.consume();
 			suppressNextTyped = true;
-			clientThread.invokeLater(() -> activate(action.entry, action.originalOption));
+			if (action.entry.getSubMenu() != null)
+			{
+				clientThread.invokeLater(() -> openNestedSubmenu(action.entry));
+			}
+			else
+			{
+				clientThread.invokeLater(() -> activate(action.entry, action.originalOption));
+			}
 		}
 	}
 
@@ -210,7 +220,21 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 	}
 
-	private void showSubmenu(MenuEntry rootEntry)
+	private void openRootSubmenu(MenuEntry rootEntry)
+	{
+		submenuPath.clear();
+		activeRootEntry = rootEntry;
+		submenuPath.addLast(rootEntry);
+		showCurrentSubmenu();
+	}
+
+	private void openNestedSubmenu(MenuEntry submenuEntry)
+	{
+		submenuPath.addLast(submenuEntry);
+		showCurrentSubmenu();
+	}
+
+	private void showCurrentSubmenu()
 	{
 		if (rootEntries == null || !client.isMenuOpen())
 		{
@@ -218,7 +242,8 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			return;
 		}
 
-		Menu submenu = rootEntry.getSubMenu();
+		MenuEntry submenuEntry = submenuPath.peekLast();
+		Menu submenu = submenuEntry == null ? null : submenuEntry.getSubMenu();
 		if (submenu == null)
 		{
 			return;
@@ -256,7 +281,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 
 		List<MenuEntry> visibleEntries = new ArrayList<>();
-		Color submenuColor = colorFor(rootActions.get(rootEntry));
+		Color submenuColor = colorFor(rootActions.get(activeRootEntry));
 		if (cancelEntry != null
 			&& Arrays.stream(submenuEntries).noneMatch(entry -> entry.getType() == MenuAction.CANCEL))
 		{
@@ -274,9 +299,11 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			}
 			Character shortcut = shortcutByEntry.get(source);
 			String originalOption = baseOption(source);
+			String nestedIndicator = source.getSubMenu() == null ? "" : " >";
 			String displayOption = shortcut == null
 				? originalOption
 				: hintText(shortcut.toString(), originalOption, submenuColor);
+			displayOption += nestedIndicator;
 			MenuEntry displayEntry = copyToRootMenu(source, displayOption);
 			visibleEntries.add(displayEntry);
 			if (shortcut != null)
@@ -286,8 +313,18 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 					new DestinationAction(source, originalOption));
 			}
 		}
-		activeRootEntry = rootEntry;
 		client.getMenu().setMenuEntries(visibleEntries.toArray(new MenuEntry[0]));
+	}
+
+	private void goBack()
+	{
+		if (submenuPath.size() <= 1)
+		{
+			showRoot();
+			return;
+		}
+		submenuPath.removeLast();
+		showCurrentSubmenu();
 	}
 
 	private MenuEntry copyToRootMenu(MenuEntry source, String option)
@@ -318,6 +355,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			return;
 		}
 		activeRootEntry = null;
+		submenuPath.clear();
 		destinationsByKey.clear();
 		client.getMenu().setMenuEntries(rootEntries);
 	}
@@ -518,6 +556,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		originalOptions.clear();
 		rootActions.clear();
 		destinationsByKey.clear();
+		submenuPath.clear();
 		rootEntries = null;
 		cancelEntry = null;
 		menuContext = null;

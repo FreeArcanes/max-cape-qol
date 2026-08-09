@@ -14,7 +14,10 @@ Portals, `6` for Spellbook, and `7` for Features.
 Every inventory and equipped root option has its own keybind input in the
 RuneLite settings panel. Wear, Use, Drop, Remove, and Examine are disabled by
 default but can be assigned explicitly. Press `0` or Backspace to return from a
-submenu. The plugin only captures keys while a matching Max cape menu is open.
+submenu. Nested menus are handled recursively, so feature actions such as Magic
+cape spellbook swapping receive shortcuts too. At deeper levels, `0` or
+Backspace returns one menu at a time. The plugin only captures keys while a
+matching Max cape menu is open.
 
 Shortcut colors are configurable. Use one global color, or enable **Use
 individual colors** and expand **Individual menu colors** to choose separate
