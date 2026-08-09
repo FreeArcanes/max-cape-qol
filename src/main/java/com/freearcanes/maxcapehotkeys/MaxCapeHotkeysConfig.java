@@ -38,7 +38,7 @@ public interface MaxCapeHotkeysConfig extends Config
 
 	@ConfigSection(
 		name = "Nested actions",
-		description = "Optional overrides for dynamically discovered nested actions",
+		description = "Keys for teleport destinations, spellbooks, and cape features",
 		position = 3,
 		closedByDefault = true
 	)
@@ -355,6 +355,24 @@ public interface MaxCapeHotkeysConfig extends Config
 
 	@ConfigItem(keyName = "renameBoatKey", name = "Rename Boat", description = "Rename Boat feature", position = 23, section = destinationSection)
 	default Keybind renameBoatKey() { return new Keybind(KeyEvent.VK_R, 0); }
+
+	@ConfigItem(keyName = "boatKey", name = "Boat", description = "Open the Max cape Boat choices", position = 24, section = destinationSection)
+	default Keybind boatKey() { return new Keybind(KeyEvent.VK_V, 0); }
+
+	@ConfigItem(keyName = "searchKey", name = "Search", description = "Search the Max cape for its stored tools", position = 25, section = destinationSection)
+	default Keybind searchKey() { return new Keybind(KeyEvent.VK_S, 0); }
+
+	@ConfigItem(keyName = "ringOfLifeKey", name = "Ring of Life", description = "Toggle the Max cape Ring of Life feature", position = 26, section = destinationSection)
+	default Keybind ringOfLifeKey() { return new Keybind(KeyEvent.VK_O, 0); }
+
+	@ConfigItem(keyName = "communeKey", name = "Commune", description = "Use the Max cape Commune feature", position = 27, section = destinationSection)
+	default Keybind communeKey() { return new Keybind(KeyEvent.VK_C, 0); }
+
+	@ConfigItem(keyName = "staminaBoostKey", name = "Stamina Boost", description = "Use the Max cape Stamina Boost feature", position = 28, section = destinationSection)
+	default Keybind staminaBoostKey() { return new Keybind(KeyEvent.VK_B, 0); }
+
+	@ConfigItem(keyName = "checkKey", name = "Check", description = "Check the relevant Max cape feature", position = 29, section = destinationSection)
+	default Keybind checkKey() { return new Keybind(KeyEvent.VK_C, 0); }
 
 	@ConfigItem(
 		keyName = "nestedKeyPreset",

@@ -7,7 +7,6 @@ import java.awt.event.KeyEvent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -15,13 +14,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Pattern;
 import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.EquipmentInventorySlot;
-import net.runelite.api.InventoryID;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
-import net.runelite.api.ItemID;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
@@ -40,6 +39,10 @@ import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 
+import static net.runelite.api.gameval.InventoryID.WORN;
+import static net.runelite.api.gameval.ItemID.SKILLCAPE_MAX;
+import static net.runelite.api.gameval.ItemID.SKILLCAPE_MAX_WORN;
+
 @PluginDescriptor(
 	name = "Max Cape QOL",
 	description = "Navigate inventory and equipped Max cape menus with keyboard shortcuts",
@@ -49,40 +52,14 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 {
 	private static final Color DEFAULT_HINT_COLOR = new Color(0x66D9EF);
 	private static final int MAX_SYNTHETIC_MENU_ROWS = 14;
-	private static final int MIN_SYNTHETIC_MENU_ROWS = 6;
+	private static final int MAX_NATIVE_MENU_ROWS = 14;
+	private static final int MIN_SYNTHETIC_MENU_ROWS = 4;
 	private static final int MENU_HEADER_HEIGHT = 19;
 	private static final int MENU_ENTRY_HEIGHT = 15;
 	private static final String PREVIOUS_PAGE = "[PgUp] Previous page";
 	private static final String NEXT_PAGE = "[PgDn] Next page";
-	private static final PresetAction[] PRESET_ACTIONS =
-	{
-		new PresetAction("Home", "homeKey"),
-		new PresetAction("Crafting Guild", "craftingGuildKey"),
-		new PresetAction("Warrior's Guild", "warriorsGuildKey"),
-		new PresetAction("Fishing Guild", "fishingGuildKey"),
-		new PresetAction("Farming Guild", "farmingGuildKey"),
-		new PresetAction("Otto's Grotto", "ottosGrottoKey"),
-		new PresetAction("Feldip Hills", "feldipHillsKey"),
-		new PresetAction("Black chinchompas", "blackChinchompasKey"),
-		new PresetAction("Hunter Guild", "hunterGuildKey"),
-		new PresetAction("The Pandemonium", "pandemoniumKey"),
-		new PresetAction("Rimmington", "rimmingtonKey"),
-		new PresetAction("Taverley", "taverleyKey"),
-		new PresetAction("Pollnivneach", "pollnivneachKey"),
-		new PresetAction("Hosidius", "hosidiusKey"),
-		new PresetAction("Aldarin", "aldarinKey"),
-		new PresetAction("Rellekka", "rellekkaKey"),
-		new PresetAction("Brimhaven", "brimhavenKey"),
-		new PresetAction("Yanille", "yanilleKey"),
-		new PresetAction("Prifddinas", "prifddinasKey"),
-		new PresetAction("Magic cape", "magicCapeKey"),
-		new PresetAction("Standard spellbook", "standardSpellbookKey"),
-		new PresetAction("Ancient Magicks", "ancientSpellbookKey"),
-		new PresetAction("Lunar spellbook", "lunarSpellbookKey"),
-		new PresetAction("Arceuus spellbook", "arceuusSpellbookKey"),
-		new PresetAction("Teleport Boat", "teleportBoatKey"),
-		new PresetAction("Rename Boat", "renameBoatKey")
-	};
+	private static final Pattern LEADING_SHORTCUT_PATTERN = Pattern.compile(
+		"^(?:<col=[^>]+>)?\\[[^]]+](?:</col>)?\\s*");
 
 	@Inject
 	Client client;
@@ -101,15 +78,18 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	private final Map<MenuEntry, String> originalOptions = new IdentityHashMap<>();
 	private final Map<MenuEntry, RootAction> rootActions = new LinkedHashMap<>();
+	private final Map<MenuEntry, Keybind> rootBindings = new LinkedHashMap<>();
 	private final Map<Keybind, DestinationAction> destinationsByKey = new LinkedHashMap<>();
 	private final Map<Menu, Map<Keybind, DestinationAction>> nativeBindingsByMenu = new IdentityHashMap<>();
+	private final Map<Menu, Map<MenuEntry, Keybind>> shortcutBindingsByMenu = new IdentityHashMap<>();
+	private final Map<Menu, NativeMenuState> nativeMenuStates = new IdentityHashMap<>();
 	private final Deque<MenuEntry> submenuPath = new ArrayDeque<>();
 	private MenuEntry[] rootEntries;
 	private MenuEntry cancelEntry;
-	private MenuContext menuContext;
 	private MenuEntry activeRootEntry;
 	private int submenuPage;
 	private int submenuPageCount = 1;
+	private long menuSession;
 	private boolean suppressNextTyped;
 
 	@Override
@@ -122,15 +102,19 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	protected void shutDown()
 	{
 		keyManager.unregisterKeyListener(this);
-		clientThread.invokeLater(() -> clearSession(true));
+		clientThread.invokeLater((Runnable) this::clearSession);
 	}
 
 	@Subscribe
 	public void onMenuOpened(MenuOpened event)
 	{
-		clearSession(false);
+		clearSession();
 
 		MenuEntry[] entries = event.getMenuEntries();
+		if (entries == null || entries.length == 0)
+		{
+			return;
+		}
 		boolean maxCapeEquipped = isBaseMaxCapeEquipped();
 		MenuContext foundContext = detectMenuContext(entries, maxCapeEquipped);
 		if (foundContext == null)
@@ -144,13 +128,8 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			{
 				continue;
 			}
-			if (foundContext == MenuContext.EQUIPPED
-				&& !maxCapeEquipped && !isActualMaxCape(entry))
-			{
-				continue;
-			}
 			RootAction action = RootAction.fromOption(foundContext, baseOption(entry));
-			if (action != null && !Keybind.NOT_SET.equals(rootKey(action)))
+			if (action != null)
 			{
 				rootActions.put(entry, action);
 			}
@@ -160,7 +139,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			return;
 		}
 
-		menuContext = foundContext;
+		resolveRootBindings();
 		rootEntries = entries.clone();
 		cancelEntry = Arrays.stream(entries)
 			.filter(entry -> entry.getType() == MenuAction.CANCEL)
@@ -169,20 +148,28 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 		for (Map.Entry<MenuEntry, RootAction> action : rootActions.entrySet())
 		{
-			setHint(action.getKey(), rootKey(action.getValue()).toString(), colorFor(action.getValue()));
+			Keybind binding = rootBindings.get(action.getKey());
+			if (binding != null)
+			{
+				setHint(action.getKey(), binding.toString(), colorFor(action.getValue()));
+			}
 			Menu submenu = action.getKey().getSubMenu();
 			if (submenu != null)
 			{
 				decorateNativeSubmenu(action.getKey(), submenu, action.getValue());
 			}
 		}
-		client.getMenu().setMenuEntries(rootEntries);
+		Menu menu = client.getMenu();
+		if (menu != null)
+		{
+			menu.setMenuEntries(rootEntries);
+		}
 	}
 
-	@Subscribe
+	@Subscribe(priority = -1)
 	public void onBeforeMenuRender(BeforeMenuRender event)
 	{
-		if (rootEntries == null)
+		if (rootEntries == null || event.isConsumed())
 		{
 			return;
 		}
@@ -219,23 +206,11 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	}
 
 	@Subscribe
-	public void onMenuOptionClicked(MenuOptionClicked event)
+	public void onMenuOptionClicked(MenuOptionClicked ignored)
 	{
-		if (activeRootEntry != null && PREVIOUS_PAGE.equals(event.getMenuOption()))
-		{
-			event.consume();
-			clientThread.invokeLater(() -> changePage(-1));
-			return;
-		}
-		if (activeRootEntry != null && NEXT_PAGE.equals(event.getMenuOption()))
-		{
-			event.consume();
-			clientThread.invokeLater(() -> changePage(1));
-			return;
-		}
 		if (rootEntries != null)
 		{
-			clearSession(true);
+			clearSession();
 		}
 	}
 
@@ -244,7 +219,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	{
 		if (rootEntries != null && !client.isMenuOpen())
 		{
-			clearSession(true);
+			clearSession();
 		}
 	}
 
@@ -257,39 +232,41 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 		if (!client.isMenuOpen())
 		{
-			clientThread.invokeLater(() -> clearSession(true));
+			invokeForCurrentSession(this::clearSession);
 			return;
 		}
 
-		MenuEntry rootEntry = rootEntryFor(event);
-		if (rootEntry != null)
+		if (event.getModifiersEx() == 0 && event.getKeyCode() == KeyEvent.VK_PAGE_UP)
 		{
-			event.consume();
-			suppressNextTyped = true;
-			if (rootEntry.getSubMenu() != null)
+			if (activeRootEntry != null && submenuPage > 0)
 			{
-				clientThread.invokeLater(() -> openRootSubmenu(rootEntry));
+				event.consume();
+				invokeForCurrentSession(() -> changePage(-1));
+				return;
 			}
-			else
+			NativeMenuState state = hoveredNativeMenuState();
+			if (state != null && state.page > 0)
 			{
-				clientThread.invokeLater(() -> activate(rootEntry, baseOption(rootEntry)));
+				event.consume();
+				invokeForCurrentSession(() -> changeNativePage(state, -1));
+				return;
 			}
-			return;
 		}
-
-		if (activeRootEntry != null && event.getModifiersEx() == 0
-			&& event.getKeyCode() == KeyEvent.VK_PAGE_UP && submenuPage > 0)
+		if (event.getModifiersEx() == 0 && event.getKeyCode() == KeyEvent.VK_PAGE_DOWN)
 		{
-			event.consume();
-			clientThread.invokeLater(() -> changePage(-1));
-			return;
-		}
-		if (activeRootEntry != null && event.getModifiersEx() == 0
-			&& event.getKeyCode() == KeyEvent.VK_PAGE_DOWN && submenuPage + 1 < submenuPageCount)
-		{
-			event.consume();
-			clientThread.invokeLater(() -> changePage(1));
-			return;
+			if (activeRootEntry != null && submenuPage + 1 < submenuPageCount)
+			{
+				event.consume();
+				invokeForCurrentSession(() -> changePage(1));
+				return;
+			}
+			NativeMenuState state = hoveredNativeMenuState();
+			if (state != null && state.page + 1 < state.pageCount)
+			{
+				event.consume();
+				invokeForCurrentSession(() -> changeNativePage(state, 1));
+				return;
+			}
 		}
 
 		if (activeRootEntry != null && event.getModifiersEx() == 0
@@ -299,7 +276,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		{
 			event.consume();
 			suppressNextTyped = true;
-			clientThread.invokeLater(this::goBack);
+			invokeForCurrentSession(this::goBack);
 			return;
 		}
 
@@ -312,11 +289,27 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			suppressNextTyped = true;
 			if (action.entry.getSubMenu() != null)
 			{
-				clientThread.invokeLater(() -> openDestinationSubmenu(action));
+				invokeForCurrentSession(() -> openDestinationSubmenu(action));
 			}
 			else
 			{
-				clientThread.invokeLater(() -> activate(action.entry, action.originalOption));
+				invokeForCurrentSession(() -> activate(action.entry, action.originalOption));
+			}
+			return;
+		}
+
+		MenuEntry rootEntry = rootEntryFor(event);
+		if (rootEntry != null)
+		{
+			event.consume();
+			suppressNextTyped = true;
+			if (rootEntry.getSubMenu() != null)
+			{
+				invokeForCurrentSession(() -> openRootSubmenu(rootEntry));
+			}
+			else
+			{
+				invokeForCurrentSession(() -> activate(rootEntry, baseOption(rootEntry)));
 			}
 		}
 	}
@@ -339,37 +332,66 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 	}
 
+	private void invokeForCurrentSession(Runnable action)
+	{
+		long expectedSession = menuSession;
+		clientThread.invokeLater(() ->
+		{
+			if (expectedSession == menuSession)
+			{
+				action.run();
+			}
+		});
+	}
+
 	private void openRootSubmenu(MenuEntry rootEntry)
+	{
+		selectRootSubmenu(rootEntry);
+		showCurrentSubmenu();
+	}
+
+	private void selectRootSubmenu(MenuEntry rootEntry)
 	{
 		submenuPath.clear();
 		submenuPage = 0;
 		activeRootEntry = rootEntry;
 		submenuPath.addLast(rootEntry);
-		showCurrentSubmenu();
+		loadDestinationBindings(rootEntry.getSubMenu());
 	}
 
-	private void openNestedSubmenu(MenuEntry submenuEntry)
-	{
-		submenuPath.addLast(submenuEntry);
-		submenuPage = 0;
-		showCurrentSubmenu();
-	}
-
-	private void openDestinationSubmenu(DestinationAction action)
+	private void selectDestinationSubmenu(DestinationAction action)
 	{
 		if (activeRootEntry != action.rootEntry)
 		{
 			submenuPath.clear();
 			activeRootEntry = action.rootEntry;
 		}
-		openNestedSubmenu(action.entry);
+		submenuPath.addLast(action.entry);
+		submenuPage = 0;
+		loadDestinationBindings(action.entry.getSubMenu());
+	}
+
+	private void openDestinationSubmenu(DestinationAction action)
+	{
+		selectDestinationSubmenu(action);
+		showCurrentSubmenu();
+	}
+
+	private void loadDestinationBindings(Menu menu)
+	{
+		destinationsByKey.clear();
+		Map<Keybind, DestinationAction> cached = nativeBindingsByMenu.get(menu);
+		if (cached != null)
+		{
+			destinationsByKey.putAll(cached);
+		}
 	}
 
 	private void showCurrentSubmenu()
 	{
 		if (rootEntries == null || !client.isMenuOpen())
 		{
-			clearSession(true);
+			clearSession();
 			return;
 		}
 
@@ -380,9 +402,17 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			return;
 		}
 
-		MenuEntry[] submenuEntries = submenu.getMenuEntries();
-		Map<MenuEntry, Keybind> shortcutByEntry = allocateShortcuts(submenuEntries);
-		destinationsByKey.clear();
+		NativeMenuState nativeState = nativeMenuStates.get(submenu);
+		MenuEntry[] submenuEntries = nativeState == null
+			? submenu.getMenuEntries()
+			: nativeState.originalEntries;
+		if (submenuEntries == null)
+		{
+			return;
+		}
+		Map<MenuEntry, Keybind> shortcutByEntry = shortcutBindingsByMenu.computeIfAbsent(
+			submenu, ignored -> allocateShortcuts(submenuEntries));
+		loadDestinationBindings(submenu);
 
 		List<MenuEntry> sourceEntries = new ArrayList<>();
 		for (MenuEntry source : submenuEntries)
@@ -392,12 +422,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				continue;
 			}
 			sourceEntries.add(source);
-			Keybind shortcut = shortcutByEntry.get(source);
-			if (shortcut != null)
-			{
-				destinationsByKey.put(shortcut,
-					new DestinationAction(source, baseOption(source), activeRootEntry));
-			}
 		}
 
 		boolean showCancel = cancelEntry != null;
@@ -409,8 +433,9 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		submenuPageCount = Math.max(1,
 			(sourceEntries.size() + pageCapacity - 1) / pageCapacity);
 		submenuPage = Math.max(0, Math.min(submenuPage, submenuPageCount - 1));
-		int fromIndex = Math.min(sourceEntries.size(), submenuPage * pageCapacity);
-		int toIndex = Math.min(sourceEntries.size(), fromIndex + pageCapacity);
+		int toIndex = Math.max(0,
+			sourceEntries.size() - submenuPage * pageCapacity);
+		int fromIndex = Math.max(0, toIndex - pageCapacity);
 
 		List<MenuEntry> visibleEntries = new ArrayList<>();
 		Color submenuColor = colorFor(rootActions.get(activeRootEntry));
@@ -420,11 +445,11 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 		if (submenuPage > 0)
 		{
-			visibleEntries.add(pageNavigationEntry(PREVIOUS_PAGE));
+			visibleEntries.add(pageNavigationEntry(client.getMenu(), PREVIOUS_PAGE));
 		}
 		if (submenuPage + 1 < submenuPageCount)
 		{
-			visibleEntries.add(pageNavigationEntry(NEXT_PAGE));
+			visibleEntries.add(pageNavigationEntry(client.getMenu(), NEXT_PAGE));
 		}
 		for (MenuEntry source : sourceEntries.subList(fromIndex, toIndex))
 		{
@@ -436,6 +461,10 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				: hintText(shortcut.toString(), originalOption, submenuColor);
 			displayOption += nestedIndicator;
 			MenuEntry displayEntry = copyToRootMenu(source, displayOption);
+			if (source.getSubMenu() != null)
+			{
+				displayEntry.setType(MenuAction.RUNELITE);
+			}
 			visibleEntries.add(displayEntry);
 		}
 		client.getMenu().setMenuEntries(visibleEntries.toArray(new MenuEntry[0]));
@@ -454,9 +483,9 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			Math.min(MAX_SYNTHETIC_MENU_ROWS, availableRows));
 	}
 
-	private MenuEntry pageNavigationEntry(String option)
+	private static MenuEntry pageNavigationEntry(Menu menu, String option)
 	{
-		MenuEntry entry = client.getMenu().createMenuEntry(-1);
+		MenuEntry entry = menu.createMenuEntry(-1);
 		entry.setOption(option);
 		entry.setTarget("");
 		entry.setType(MenuAction.RUNELITE);
@@ -497,7 +526,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		Set<Keybind> usedBindings = new LinkedHashSet<>();
 		Set<Character> reservedCharacters = reservedDestinationKeys();
 		List<String> automaticLabels = new ArrayList<>();
-		Set<MenuEntry> automaticEntries = Collections.newSetFromMap(new IdentityHashMap<>());
+		List<MenuEntry> automaticEntries = new ArrayList<>();
 		// Shared actions (Home, Crafting Guild, etc.) take priority if a user
 		// assigns the same key to a nested-only action in the same menu.
 		for (int priority = 0; priority < 2; priority++)
@@ -515,9 +544,12 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 					automaticLabels.add(label);
 					automaticEntries.add(actionable.get(index));
 				}
-				else if (!Keybind.NOT_SET.equals(configured) && usedBindings.add(configured))
+				else if (!Keybind.NOT_SET.equals(configured)
+					&& !isNavigationBinding(configured)
+					&& !containsConflictingBinding(usedBindings, configured))
 				{
 					shortcutByEntry.put(actionable.get(index), configured);
+					usedBindings.add(configured);
 					reserveCharacter(configured, reservedCharacters);
 				}
 				else if (!Keybind.NOT_SET.equals(configured))
@@ -528,21 +560,14 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			}
 		}
 
-		Map<String, Character> automaticShortcuts = ShortcutAllocator.allocate(
-			automaticLabels,
-			Collections.emptyMap(),
-			reservedCharacters);
-		for (int index = 0; index < actionable.size(); index++)
+		List<Character> automaticShortcuts = ShortcutAllocator.allocateAll(
+			automaticLabels, reservedCharacters);
+		for (int index = 0; index < automaticEntries.size(); index++)
 		{
-			MenuEntry entry = actionable.get(index);
-			if (!automaticEntries.contains(entry))
-			{
-				continue;
-			}
-			Character shortcut = automaticShortcuts.get(labels.get(index));
+			Character shortcut = automaticShortcuts.get(index);
 			if (shortcut != null)
 			{
-				shortcutByEntry.put(entry,
+				shortcutByEntry.put(automaticEntries.get(index),
 					new Keybind(KeyEvent.getExtendedKeyCodeForChar(shortcut), 0));
 			}
 		}
@@ -581,7 +606,12 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private void decorateNativeSubmenu(MenuEntry rootEntry, Menu submenu, RootAction rootAction)
 	{
 		MenuEntry[] entries = submenu.getMenuEntries();
+		if (entries == null)
+		{
+			return;
+		}
 		Map<MenuEntry, Keybind> shortcuts = allocateShortcuts(entries);
+		shortcutBindingsByMenu.put(submenu, shortcuts);
 		Map<Keybind, DestinationAction> actions = new LinkedHashMap<>();
 		Color color = colorFor(rootAction);
 
@@ -605,6 +635,53 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			}
 		}
 		nativeBindingsByMenu.put(submenu, actions);
+
+		NativeMenuState state = NativeMenuState.create(submenu, entries);
+		if (state != null)
+		{
+			nativeMenuStates.put(submenu, state);
+			showNativePage(state);
+		}
+	}
+
+	private void showNativePage(NativeMenuState state)
+	{
+		int toIndex = Math.max(0,
+			state.sourceEntries.size() - state.page * state.pageCapacity);
+		int fromIndex = Math.max(0, toIndex - state.pageCapacity);
+		List<MenuEntry> visible = new ArrayList<>(state.cancelEntries);
+		if (state.page > 0)
+		{
+			addNativePageIndicator(state, visible, PREVIOUS_PAGE);
+		}
+		if (state.page + 1 < state.pageCount)
+		{
+			addNativePageIndicator(state, visible, NEXT_PAGE);
+		}
+		visible.addAll(state.sourceEntries.subList(fromIndex, toIndex));
+		state.menu.setMenuEntries(visible.toArray(new MenuEntry[0]));
+	}
+
+	private void addNativePageIndicator(
+		NativeMenuState state,
+		List<MenuEntry> visible,
+		String option)
+	{
+		visible.add(pageNavigationEntry(state.menu, option));
+	}
+
+	private void changeNativePage(NativeMenuState state, int amount)
+	{
+		if (rootEntries == null || state == null)
+		{
+			return;
+		}
+		int target = Math.max(0, Math.min(state.page + amount, state.pageCount - 1));
+		if (target != state.page)
+		{
+			state.page = target;
+			showNativePage(state);
+		}
 	}
 
 	private void goBack()
@@ -632,7 +709,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		copy.setWorldViewId(source.getWorldViewId());
 		copy.setForceLeftClick(source.isForceLeftClick());
 		copy.setDeprioritized(source.isDeprioritized());
-		if (source.onClick() != null)
+		if (source.getSubMenu() == null && source.onClick() != null)
 		{
 			copy.onClick(source.onClick());
 		}
@@ -643,7 +720,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	{
 		if (rootEntries == null || !client.isMenuOpen())
 		{
-			clearSession(true);
+			clearSession();
 			return;
 		}
 		activeRootEntry = null;
@@ -658,11 +735,11 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	{
 		if (rootEntries == null || !client.isMenuOpen())
 		{
-			clearSession(true);
+			clearSession();
 			return;
 		}
 
-		clearSession(true);
+		clearSessionAfterActivation();
 		client.menuAction(
 			entry.getParam0(),
 			entry.getParam1(),
@@ -675,9 +752,9 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	private MenuEntry rootEntryFor(KeyEvent event)
 	{
-		for (Map.Entry<MenuEntry, RootAction> root : rootActions.entrySet())
+		for (Map.Entry<MenuEntry, Keybind> root : rootBindings.entrySet())
 		{
-			Keybind binding = rootKey(root.getValue());
+			Keybind binding = root.getValue();
 			if (binding.matches(event) || matchesNumpadAlias(binding, event))
 			{
 				return root.getKey();
@@ -701,20 +778,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	private DestinationAction hoveredDestinationFor(KeyEvent event)
 	{
-		Point mouse = client.getMouseCanvasPosition();
-		Menu hoveredMenu = deepestMenuAt(client.getMenu(), mouse);
-		if (hoveredMenu == null)
-		{
-			return null;
-		}
-
-		Menu targetMenu = hoveredMenu;
-		MenuEntry hoveredEntry = hoveredEntryAt(hoveredMenu, mouse);
-		if (hoveredEntry != null && hoveredEntry.getSubMenu() != null)
-		{
-			targetMenu = hoveredEntry.getSubMenu();
-		}
-
+		Menu targetMenu = hoveredActionMenu();
 		Map<Keybind, DestinationAction> bindings = nativeBindingsByMenu.get(targetMenu);
 		if (bindings == null)
 		{
@@ -730,10 +794,39 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		return null;
 	}
 
+	private NativeMenuState hoveredNativeMenuState()
+	{
+		return nativeMenuStates.get(hoveredActionMenu());
+	}
+
+	private Menu hoveredActionMenu()
+	{
+		Point mouse = client.getMouseCanvasPosition();
+		Menu hoveredMenu = deepestMenuAt(client.getMenu(), mouse);
+		if (hoveredMenu == null)
+		{
+			return null;
+		}
+
+		MenuEntry hoveredEntry = hoveredEntryAt(hoveredMenu, mouse);
+		return hoveredEntry != null && hoveredEntry.getSubMenu() != null
+			? hoveredEntry.getSubMenu()
+			: hoveredMenu;
+	}
+
 	private static Menu deepestMenuAt(Menu menu, Point mouse)
 	{
+		if (menu == null || mouse == null)
+		{
+			return null;
+		}
+		MenuEntry[] entries = menu.getMenuEntries();
+		if (entries == null)
+		{
+			return null;
+		}
 		Menu deepest = null;
-		for (MenuEntry entry : menu.getMenuEntries())
+		for (MenuEntry entry : entries)
 		{
 			Menu submenu = entry.getSubMenu();
 			if (submenu == null)
@@ -755,6 +848,10 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	private static boolean contains(Menu menu, Point point)
 	{
+		if (menu == null || point == null)
+		{
+			return false;
+		}
 		int width = menu.getMenuWidth();
 		int height = menu.getMenuHeight();
 		return width > 0 && height > 0
@@ -766,96 +863,28 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	private static MenuEntry hoveredEntryAt(Menu menu, Point mouse)
 	{
+		if (menu == null || mouse == null)
+		{
+			return null;
+		}
 		MenuEntry[] entries = menu.getMenuEntries();
-		int offset = mouse.getY() - menu.getMenuY() - 19;
+		if (entries == null)
+		{
+			return null;
+		}
+		int offset = mouse.getY() - menu.getMenuY() - MENU_HEADER_HEIGHT;
 		if (offset < 0)
 		{
 			return null;
 		}
-		int index = entries.length - 1 - offset / 15;
+		int index = entries.length - 1 - offset / MENU_ENTRY_HEIGHT;
 		return index >= 0 && index < entries.length ? entries[index] : null;
 	}
 
 	private Keybind configuredKeyForLabel(String label)
 	{
-		switch (ShortcutAllocator.normalize(label))
-		{
-			case "teleports":
-				return config.teleportsKey();
-			case "home":
-				return config.homeKey();
-			case "crafting guild":
-				return config.craftingGuildKey();
-			case "guild teleports":
-				return config.guildTeleportsKey();
-			case "skilling areas":
-				return config.skillingAreasKey();
-			case "poh portals":
-				return config.pohPortalsKey();
-			case "spellbook":
-				return config.spellbookKey();
-			case "features":
-				return config.featuresKey();
-			case "warrior s guild":
-			case "warriors guild":
-				return config.warriorsGuildKey();
-			case "fishing guild":
-				return config.fishingGuildKey();
-			case "farming guild":
-				return config.farmingGuildKey();
-			case "otto s grotto":
-			case "ottos grotto":
-				return config.ottosGrottoKey();
-			case "feldip hills":
-				return config.feldipHillsKey();
-			case "black chinchompas":
-				return config.blackChinchompasKey();
-			case "hunter guild":
-				return config.hunterGuildKey();
-			case "the pandemonium":
-			case "pandemonium":
-				return config.pandemoniumKey();
-			case "rimmington":
-				return config.rimmingtonKey();
-			case "taverley":
-				return config.taverleyKey();
-			case "pollnivneach":
-				return config.pollnivneachKey();
-			case "hosidius":
-				return config.hosidiusKey();
-			case "aldarin":
-				return config.aldarinKey();
-			case "rellekka":
-				return config.rellekkaKey();
-			case "brimhaven":
-				return config.brimhavenKey();
-			case "yanille":
-				return config.yanilleKey();
-			case "prifddinas":
-				return config.prifddinasKey();
-			case "standard":
-			case "standard spellbook":
-				return config.standardSpellbookKey();
-			case "magic cape":
-				return config.magicCapeKey();
-			case "ancient":
-			case "ancient magicks":
-			case "ancient spellbook":
-				return config.ancientSpellbookKey();
-			case "lunar":
-			case "lunar spellbook":
-				return config.lunarSpellbookKey();
-			case "arceuus":
-			case "arceuus spellbook":
-				return config.arceuusSpellbookKey();
-			case "teleport boat":
-			case "teleport boat pandemonium":
-				return config.teleportBoatKey();
-			case "rename boat":
-				return config.renameBoatKey();
-			default:
-				return null;
-		}
+		ConfiguredAction action = ConfiguredAction.fromLabel(label);
+		return action == null ? null : action.key(config);
 	}
 
 	private void applyNestedPreset(String preset)
@@ -871,7 +900,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			{
 				continue;
 			}
-			PresetAction action = presetAction(pair[0]);
+			ConfiguredAction action = ConfiguredAction.fromSharedLabel(pair[0]);
 			Keybind keybind = parsePresetKey(pair[1]);
 			if (action != null && keybind != null)
 			{
@@ -884,60 +913,16 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private String exportNestedPreset()
 	{
 		List<String> values = new ArrayList<>();
-		for (PresetAction action : PRESET_ACTIONS)
+		for (ConfiguredAction action : ConfiguredAction.values())
 		{
-			values.add(action.label + "=" + presetKey(action.configKey));
-		}
-		return String.join(", ", values);
-	}
-
-	private String presetKey(String configKey)
-	{
-		Keybind keybind;
-		switch (configKey)
-		{
-			case "homeKey": keybind = config.homeKey(); break;
-			case "craftingGuildKey": keybind = config.craftingGuildKey(); break;
-			case "warriorsGuildKey": keybind = config.warriorsGuildKey(); break;
-			case "fishingGuildKey": keybind = config.fishingGuildKey(); break;
-			case "farmingGuildKey": keybind = config.farmingGuildKey(); break;
-			case "ottosGrottoKey": keybind = config.ottosGrottoKey(); break;
-			case "feldipHillsKey": keybind = config.feldipHillsKey(); break;
-			case "blackChinchompasKey": keybind = config.blackChinchompasKey(); break;
-			case "hunterGuildKey": keybind = config.hunterGuildKey(); break;
-			case "pandemoniumKey": keybind = config.pandemoniumKey(); break;
-			case "rimmingtonKey": keybind = config.rimmingtonKey(); break;
-			case "taverleyKey": keybind = config.taverleyKey(); break;
-			case "pollnivneachKey": keybind = config.pollnivneachKey(); break;
-			case "hosidiusKey": keybind = config.hosidiusKey(); break;
-			case "aldarinKey": keybind = config.aldarinKey(); break;
-			case "rellekkaKey": keybind = config.rellekkaKey(); break;
-			case "brimhavenKey": keybind = config.brimhavenKey(); break;
-			case "yanilleKey": keybind = config.yanilleKey(); break;
-			case "prifddinasKey": keybind = config.prifddinasKey(); break;
-			case "magicCapeKey": keybind = config.magicCapeKey(); break;
-			case "standardSpellbookKey": keybind = config.standardSpellbookKey(); break;
-			case "ancientSpellbookKey": keybind = config.ancientSpellbookKey(); break;
-			case "lunarSpellbookKey": keybind = config.lunarSpellbookKey(); break;
-			case "arceuusSpellbookKey": keybind = config.arceuusSpellbookKey(); break;
-			case "teleportBoatKey": keybind = config.teleportBoatKey(); break;
-			case "renameBoatKey": keybind = config.renameBoatKey(); break;
-			default: keybind = Keybind.NOT_SET;
-		}
-		return keybind == null ? Keybind.NOT_SET.toString() : keybind.toString();
-	}
-
-	private static PresetAction presetAction(String label)
-	{
-		String normalized = ShortcutAllocator.normalize(label);
-		for (PresetAction action : PRESET_ACTIONS)
-		{
-			if (ShortcutAllocator.normalize(action.label).equals(normalized))
+			if (action.shareable)
 			{
-				return action;
+				Keybind keybind = action.key(config);
+				values.add(action.label + "="
+					+ (keybind == null ? Keybind.NOT_SET : keybind));
 			}
 		}
-		return null;
+		return String.join(", ", values);
 	}
 
 	private static Keybind parsePresetKey(String value)
@@ -957,6 +942,10 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		for (String part : text.split("\\+"))
 		{
 			String token = part.trim();
+			if (token.isEmpty())
+			{
+				return null;
+			}
 			if ("ctrl".equalsIgnoreCase(token) || "control".equalsIgnoreCase(token))
 			{
 				modifiers |= InputEvent.CTRL_DOWN_MASK;
@@ -975,8 +964,16 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			}
 			else
 			{
+				if (keyText != null)
+				{
+					return null;
+				}
 				keyText = token;
 			}
+		}
+		if (keyText == null)
+		{
+			return null;
 		}
 
 		int keyCode = KeyEvent.VK_UNDEFINED;
@@ -995,9 +992,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				}
 			}
 		}
-		return keyCode == KeyEvent.VK_UNDEFINED && modifiers == 0
-			? null
-			: new Keybind(keyCode, modifiers);
+		return keyCode == KeyEvent.VK_UNDEFINED ? null : new Keybind(keyCode, modifiers);
 	}
 
 	private static void reserveCharacter(Keybind binding, Set<Character> reserved)
@@ -1016,39 +1011,51 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	private static boolean isActualMaxCape(MenuEntry entry)
 	{
-		return entry.getItemId() == ItemID.MAX_CAPE
-			|| "max cape".equals(ShortcutAllocator.normalize(entry.getTarget()));
+		return entry != null && (isBaseMaxCapeId(entry.getItemId())
+			|| "max cape".equals(ShortcutAllocator.normalize(entry.getTarget())));
 	}
 
 	private boolean isBaseMaxCapeEquipped()
 	{
-		ItemContainer equipment = client.getItemContainer(InventoryID.EQUIPMENT);
+		ItemContainer equipment = client.getItemContainer(WORN);
 		if (equipment == null)
 		{
 			return false;
 		}
 		Item cape = equipment.getItem(EquipmentInventorySlot.CAPE.getSlotIdx());
-		return cape != null && cape.getId() == ItemID.MAX_CAPE;
+		return cape != null && isBaseMaxCapeId(cape.getId());
+	}
+
+	private static boolean isBaseMaxCapeId(int itemId)
+	{
+		return itemId == SKILLCAPE_MAX || itemId == SKILLCAPE_MAX_WORN;
 	}
 
 	private static MenuContext detectMenuContext(MenuEntry[] entries, boolean maxCapeEquipped)
 	{
+		if (entries == null || entries.length == 0)
+		{
+			return null;
+		}
 		boolean hasActualMaxCapeEntry = false;
-		boolean hasEquippedSignature = false;
+		boolean hasDistinctiveEquippedAction = false;
+		Set<RootAction> equippedActions = new LinkedHashSet<>();
 		for (MenuEntry entry : entries)
 		{
 			hasActualMaxCapeEntry |= isActualMaxCape(entry);
-			String option = ShortcutAllocator.normalize(entry.getOption());
-			if ("home".equals(option)
-				|| "guild teleports".equals(option)
-				|| "skilling areas".equals(option)
-				|| "poh portals".equals(option)
-				|| "remove".equals(option))
+			RootAction action = RootAction.fromOption(MenuContext.EQUIPPED,
+				logicalOption(entry == null ? null : entry.getOption()));
+			if (action != null)
 			{
-				hasEquippedSignature = true;
+				equippedActions.add(action);
+				hasDistinctiveEquippedAction |= action == RootAction.EQUIPPED_CRAFTING_GUILD
+					|| action == RootAction.EQUIPPED_GUILD_TELEPORTS
+					|| action == RootAction.EQUIPPED_SKILLING_AREAS
+					|| action == RootAction.EQUIPPED_POH_PORTALS;
 			}
 		}
-		if (hasEquippedSignature && (maxCapeEquipped || hasActualMaxCapeEntry))
+		if (hasDistinctiveEquippedAction
+			&& (hasActualMaxCapeEntry || (maxCapeEquipped && equippedActions.size() >= 2)))
 		{
 			return MenuContext.EQUIPPED;
 		}
@@ -1059,8 +1066,13 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			{
 				continue;
 			}
-			String option = ShortcutAllocator.normalize(entry.getOption());
-			if ("teleports".equals(option) || "wear".equals(option) || "drop".equals(option))
+			String option = ShortcutAllocator.normalize(
+				logicalOption(entry == null ? null : entry.getOption()));
+			if ("teleports".equals(option)
+				|| "spellbook".equals(option)
+				|| "features".equals(option)
+				|| "wear".equals(option)
+				|| "drop".equals(option))
 			{
 				return MenuContext.INVENTORY;
 			}
@@ -1080,64 +1092,112 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			&& event.getKeyCode() == KeyEvent.VK_NUMPAD0 + binding.getKeyCode() - KeyEvent.VK_0;
 	}
 
+	private void resolveRootBindings()
+	{
+		Set<Keybind> used = new LinkedHashSet<>();
+		List<MenuEntry> fallbackEntries = new ArrayList<>();
+		List<String> fallbackLabels = new ArrayList<>();
+
+		// Resolve in the stable settings order rather than the client menu-array
+		// order, which is reversed and may change as Jagex adds actions.
+		for (RootAction action : RootAction.values())
+		{
+			for (Map.Entry<MenuEntry, RootAction> candidate : rootActions.entrySet())
+			{
+				if (candidate.getValue() != action)
+				{
+					continue;
+				}
+				Keybind configured = rootKey(action);
+				if (configured == null || Keybind.NOT_SET.equals(configured))
+				{
+					continue;
+				}
+				if (isNavigationBinding(configured)
+					|| containsConflictingBinding(used, configured))
+				{
+					fallbackEntries.add(candidate.getKey());
+					fallbackLabels.add(baseOption(candidate.getKey()));
+				}
+				else
+				{
+					rootBindings.put(candidate.getKey(), configured);
+					used.add(configured);
+				}
+			}
+		}
+
+		Set<Character> reserved = new LinkedHashSet<>();
+		reserved.add('0');
+		for (Keybind binding : used)
+		{
+			reserveCharacter(binding, reserved);
+		}
+		List<Character> fallbacks = ShortcutAllocator.allocateAll(fallbackLabels, reserved);
+		for (int index = 0; index < fallbackEntries.size(); index++)
+		{
+			Character fallback = fallbacks.get(index);
+			if (fallback != null)
+			{
+				rootBindings.put(fallbackEntries.get(index),
+					new Keybind(KeyEvent.getExtendedKeyCodeForChar(fallback), 0));
+			}
+		}
+	}
+
+	private static boolean containsConflictingBinding(Set<Keybind> bindings, Keybind candidate)
+	{
+		for (Keybind binding : bindings)
+		{
+			if (bindingsConflict(binding, candidate))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean bindingsConflict(Keybind first, Keybind second)
+	{
+		return first != null && second != null
+			&& first.getModifiers() == second.getModifiers()
+			&& normalizeKeyCode(first.getKeyCode()) == normalizeKeyCode(second.getKeyCode());
+	}
+
+	private static boolean isNavigationBinding(Keybind binding)
+	{
+		if (binding == null || binding.getModifiers() != 0)
+		{
+			return false;
+		}
+		int keyCode = normalizeKeyCode(binding.getKeyCode());
+		return keyCode == KeyEvent.VK_0
+			|| keyCode == KeyEvent.VK_BACK_SPACE
+			|| keyCode == KeyEvent.VK_PAGE_UP
+			|| keyCode == KeyEvent.VK_PAGE_DOWN;
+	}
+
 	private Keybind rootKey(RootAction action)
 	{
-		switch (action)
-		{
-			case INVENTORY_TELEPORTS:
-				return config.teleportsKey();
-			case INVENTORY_SPELLBOOK:
-				return config.spellbookKey();
-			case INVENTORY_FEATURES:
-				return config.featuresKey();
-			case EQUIPPED_HOME:
-				return config.homeKey();
-			case EQUIPPED_CRAFTING_GUILD:
-				return config.craftingGuildKey();
-			case EQUIPPED_GUILD_TELEPORTS:
-				return config.guildTeleportsKey();
-			case EQUIPPED_SKILLING_AREAS:
-				return config.skillingAreasKey();
-			case EQUIPPED_POH_PORTALS:
-				return config.pohPortalsKey();
-			case EQUIPPED_SPELLBOOK:
-				return config.spellbookKey();
-			case EQUIPPED_FEATURES:
-				return config.featuresKey();
-			default:
-				throw new IllegalArgumentException("Unhandled action " + action);
-		}
+		return action.configuredAction.key(config);
 	}
 
 	private Set<Character> reservedDestinationKeys()
 	{
 		Set<Character> reserved = new LinkedHashSet<>();
 		reserved.add('0');
-		for (RootAction action : RootAction.values())
+		for (Keybind binding : rootBindings.values())
 		{
-			if (action.context != menuContext)
-			{
-				continue;
-			}
-			Keybind binding = rootKey(action);
-			if (binding.getModifiers() != 0)
-			{
-				continue;
-			}
-			int keyCode = normalizeKeyCode(binding.getKeyCode());
-			if ((keyCode >= KeyEvent.VK_A && keyCode <= KeyEvent.VK_Z)
-				|| (keyCode >= KeyEvent.VK_0 && keyCode <= KeyEvent.VK_9))
-			{
-				reserved.add(Character.toUpperCase((char) keyCode));
-			}
+			reserveCharacter(binding, reserved);
 		}
 		return reserved;
 	}
 
 	private void setHint(MenuEntry entry, String shortcut, Color color)
 	{
-		String original = originalOptions.computeIfAbsent(entry, ignored -> stripHint(entry.getOption()));
-		entry.setOption(hintText(shortcut, original, color));
+		String original = originalOptions.computeIfAbsent(entry,
+			ignored -> entry.getOption() == null ? "" : entry.getOption());
+		entry.setOption(hintText(shortcut, logicalOption(original), color));
 	}
 
 	private static String hintText(String shortcut, String original, Color color)
@@ -1193,43 +1253,66 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	private static String colorHex(Color color)
 	{
-		return String.format("%06x", color.getRGB() & 0xFFFFFF);
+		String value = Integer.toHexString(color.getRGB() & 0xFFFFFF);
+		return "000000".substring(value.length()) + value;
 	}
 
 	private String baseOption(MenuEntry entry)
 	{
-		return originalOptions.getOrDefault(entry, stripHint(entry.getOption()));
+		if (entry == null)
+		{
+			return "";
+		}
+		return logicalOption(originalOptions.getOrDefault(entry, entry.getOption()));
 	}
 
-	private void clearSession(boolean restoreOptions)
+	private void clearSession()
 	{
-		if (restoreOptions)
+		clearSession(true);
+	}
+
+	private void clearSessionAfterActivation()
+	{
+		clearSession(false);
+	}
+
+	private void clearSession(boolean resetTypedSuppression)
+	{
+		menuSession++;
+		for (NativeMenuState state : nativeMenuStates.values())
 		{
-			for (Map.Entry<MenuEntry, String> option : originalOptions.entrySet())
-			{
-				option.getKey().setOption(option.getValue());
-			}
+			state.menu.setMenuEntries(state.originalEntries);
+		}
+		for (Map.Entry<MenuEntry, String> option : originalOptions.entrySet())
+		{
+			option.getKey().setOption(option.getValue());
 		}
 		originalOptions.clear();
 		rootActions.clear();
+		rootBindings.clear();
 		destinationsByKey.clear();
 		nativeBindingsByMenu.clear();
+		shortcutBindingsByMenu.clear();
+		nativeMenuStates.clear();
 		submenuPath.clear();
 		rootEntries = null;
 		cancelEntry = null;
-		menuContext = null;
 		activeRootEntry = null;
 		submenuPage = 0;
 		submenuPageCount = 1;
+		if (resetTypedSuppression)
+		{
+			suppressNextTyped = false;
+		}
 	}
 
-	private static String stripHint(String option)
+	private static String logicalOption(String option)
 	{
 		if (option == null)
 		{
 			return "";
 		}
-		return option.replaceFirst("^(?:<col=[^>]+>)?\\[[^]]+](?:</col>)?\\s*", "");
+		return LEADING_SHORTCUT_PATTERN.matcher(option).replaceFirst("");
 	}
 
 	private static int normalizeKeyCode(int keyCode)
@@ -1253,34 +1336,147 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		EQUIPPED
 	}
 
+	private enum ConfiguredAction
+	{
+		TELEPORTS("Teleports", "teleportsKey", false, MaxCapeHotkeysConfig::teleportsKey),
+		HOME("Home", "homeKey", true, MaxCapeHotkeysConfig::homeKey),
+		CRAFTING_GUILD("Crafting Guild", "craftingGuildKey", true,
+			MaxCapeHotkeysConfig::craftingGuildKey),
+		GUILD_TELEPORTS("Guild Teleports", "guildTeleportsKey", false,
+			MaxCapeHotkeysConfig::guildTeleportsKey),
+		SKILLING_AREAS("Skilling Areas", "skillingAreasKey", false,
+			MaxCapeHotkeysConfig::skillingAreasKey),
+		POH_PORTALS("POH Portals", "pohPortalsKey", false,
+			MaxCapeHotkeysConfig::pohPortalsKey),
+		SPELLBOOK("Spellbook", "spellbookKey", false, MaxCapeHotkeysConfig::spellbookKey),
+		FEATURES("Features", "featuresKey", false, MaxCapeHotkeysConfig::featuresKey),
+		WARRIORS_GUILD("Warrior's Guild", "warriorsGuildKey", true,
+			MaxCapeHotkeysConfig::warriorsGuildKey, "Warriors Guild"),
+		FISHING_GUILD("Fishing Guild", "fishingGuildKey", true,
+			MaxCapeHotkeysConfig::fishingGuildKey, "Fishing Teleports"),
+		FARMING_GUILD("Farming Guild", "farmingGuildKey", true,
+			MaxCapeHotkeysConfig::farmingGuildKey),
+		OTTOS_GROTTO("Otto's Grotto", "ottosGrottoKey", true,
+			MaxCapeHotkeysConfig::ottosGrottoKey, "Ottos Grotto"),
+		FELDIP_HILLS("Feldip Hills", "feldipHillsKey", true,
+			MaxCapeHotkeysConfig::feldipHillsKey),
+		BLACK_CHINCHOMPAS("Black chinchompas", "blackChinchompasKey", true,
+			MaxCapeHotkeysConfig::blackChinchompasKey),
+		HUNTER_GUILD("Hunter Guild", "hunterGuildKey", true,
+			MaxCapeHotkeysConfig::hunterGuildKey),
+		PANDEMONIUM("The Pandemonium", "pandemoniumKey", true,
+			MaxCapeHotkeysConfig::pandemoniumKey, "Pandemonium"),
+		RIMMINGTON("Rimmington", "rimmingtonKey", true, MaxCapeHotkeysConfig::rimmingtonKey),
+		TAVERLEY("Taverley", "taverleyKey", true, MaxCapeHotkeysConfig::taverleyKey),
+		POLLNIVNEACH("Pollnivneach", "pollnivneachKey", true,
+			MaxCapeHotkeysConfig::pollnivneachKey),
+		HOSIDIUS("Hosidius", "hosidiusKey", true, MaxCapeHotkeysConfig::hosidiusKey),
+		ALDARIN("Aldarin", "aldarinKey", true, MaxCapeHotkeysConfig::aldarinKey),
+		RELLEKKA("Rellekka", "rellekkaKey", true, MaxCapeHotkeysConfig::rellekkaKey),
+		BRIMHAVEN("Brimhaven", "brimhavenKey", true, MaxCapeHotkeysConfig::brimhavenKey),
+		YANILLE("Yanille", "yanilleKey", true, MaxCapeHotkeysConfig::yanilleKey),
+		PRIFDDINAS("Prifddinas", "prifddinasKey", true, MaxCapeHotkeysConfig::prifddinasKey),
+		BOAT("Boat", "boatKey", true, MaxCapeHotkeysConfig::boatKey),
+		MAGIC_CAPE("Magic cape", "magicCapeKey", true, MaxCapeHotkeysConfig::magicCapeKey),
+		STANDARD_SPELLBOOK("Standard spellbook", "standardSpellbookKey", true,
+			MaxCapeHotkeysConfig::standardSpellbookKey, "Standard"),
+		ANCIENT_SPELLBOOK("Ancient Magicks", "ancientSpellbookKey", true,
+			MaxCapeHotkeysConfig::ancientSpellbookKey, "Ancient", "Ancient spellbook"),
+		LUNAR_SPELLBOOK("Lunar spellbook", "lunarSpellbookKey", true,
+			MaxCapeHotkeysConfig::lunarSpellbookKey, "Lunar"),
+		ARCEUUS_SPELLBOOK("Arceuus spellbook", "arceuusSpellbookKey", true,
+			MaxCapeHotkeysConfig::arceuusSpellbookKey, "Arceuus"),
+		TELEPORT_BOAT("Teleport Boat", "teleportBoatKey", true,
+			MaxCapeHotkeysConfig::teleportBoatKey, "Teleport Boat (Pandemonium)"),
+		RENAME_BOAT("Rename Boat", "renameBoatKey", true,
+			MaxCapeHotkeysConfig::renameBoatKey),
+		SEARCH("Search", "searchKey", true, MaxCapeHotkeysConfig::searchKey),
+		RING_OF_LIFE("Ring of Life", "ringOfLifeKey", true,
+			MaxCapeHotkeysConfig::ringOfLifeKey),
+		COMMUNE("Commune", "communeKey", true, MaxCapeHotkeysConfig::communeKey),
+		STAMINA_BOOST("Stamina Boost", "staminaBoostKey", true,
+			MaxCapeHotkeysConfig::staminaBoostKey),
+		CHECK("Check", "checkKey", true, MaxCapeHotkeysConfig::checkKey);
+
+		private static final Map<String, ConfiguredAction> BY_LABEL = new LinkedHashMap<>();
+
+		static
+		{
+			for (ConfiguredAction action : values())
+			{
+				BY_LABEL.put(ShortcutAllocator.normalize(action.label), action);
+				for (String alias : action.aliases)
+				{
+					BY_LABEL.put(ShortcutAllocator.normalize(alias), action);
+				}
+			}
+		}
+
+		private final String label;
+		private final String configKey;
+		private final boolean shareable;
+		private final Function<MaxCapeHotkeysConfig, Keybind> keyProvider;
+		private final String[] aliases;
+
+		ConfiguredAction(
+			String label,
+			String configKey,
+			boolean shareable,
+			Function<MaxCapeHotkeysConfig, Keybind> keyProvider,
+			String... aliases)
+		{
+			this.label = label;
+			this.configKey = configKey;
+			this.shareable = shareable;
+			this.keyProvider = keyProvider;
+			this.aliases = aliases;
+		}
+
+		private Keybind key(MaxCapeHotkeysConfig config)
+		{
+			return keyProvider.apply(config);
+		}
+
+		private static ConfiguredAction fromLabel(String label)
+		{
+			return BY_LABEL.get(ShortcutAllocator.normalize(label));
+		}
+
+		private static ConfiguredAction fromSharedLabel(String label)
+		{
+			ConfiguredAction action = fromLabel(label);
+			return action != null && action.shareable ? action : null;
+		}
+	}
+
 	private enum RootAction
 	{
-		INVENTORY_TELEPORTS(MenuContext.INVENTORY, "teleports"),
-		INVENTORY_SPELLBOOK(MenuContext.INVENTORY, "spellbook"),
-		INVENTORY_FEATURES(MenuContext.INVENTORY, "features"),
-		EQUIPPED_HOME(MenuContext.EQUIPPED, "home"),
-		EQUIPPED_CRAFTING_GUILD(MenuContext.EQUIPPED, "crafting guild"),
-		EQUIPPED_GUILD_TELEPORTS(MenuContext.EQUIPPED, "guild teleports"),
-		EQUIPPED_SKILLING_AREAS(MenuContext.EQUIPPED, "skilling areas"),
-		EQUIPPED_POH_PORTALS(MenuContext.EQUIPPED, "poh portals"),
-		EQUIPPED_SPELLBOOK(MenuContext.EQUIPPED, "spellbook"),
-		EQUIPPED_FEATURES(MenuContext.EQUIPPED, "features");
+		INVENTORY_TELEPORTS(MenuContext.INVENTORY, ConfiguredAction.TELEPORTS),
+		INVENTORY_SPELLBOOK(MenuContext.INVENTORY, ConfiguredAction.SPELLBOOK),
+		INVENTORY_FEATURES(MenuContext.INVENTORY, ConfiguredAction.FEATURES),
+		EQUIPPED_HOME(MenuContext.EQUIPPED, ConfiguredAction.HOME),
+		EQUIPPED_CRAFTING_GUILD(MenuContext.EQUIPPED, ConfiguredAction.CRAFTING_GUILD),
+		EQUIPPED_GUILD_TELEPORTS(MenuContext.EQUIPPED, ConfiguredAction.GUILD_TELEPORTS),
+		EQUIPPED_SKILLING_AREAS(MenuContext.EQUIPPED, ConfiguredAction.SKILLING_AREAS),
+		EQUIPPED_POH_PORTALS(MenuContext.EQUIPPED, ConfiguredAction.POH_PORTALS),
+		EQUIPPED_SPELLBOOK(MenuContext.EQUIPPED, ConfiguredAction.SPELLBOOK),
+		EQUIPPED_FEATURES(MenuContext.EQUIPPED, ConfiguredAction.FEATURES);
 
 		private final MenuContext context;
-		private final String option;
+		private final ConfiguredAction configuredAction;
 
-		RootAction(MenuContext context, String option)
+		RootAction(MenuContext context, ConfiguredAction configuredAction)
 		{
 			this.context = context;
-			this.option = option;
+			this.configuredAction = configuredAction;
 		}
 
 		private static RootAction fromOption(MenuContext context, String option)
 		{
-			String normalized = ShortcutAllocator.normalize(option);
+			ConfiguredAction configured = ConfiguredAction.fromLabel(option);
 			for (RootAction action : values())
 			{
-				if (action.context == context && action.option.equals(normalized))
+				if (action.context == context && action.configuredAction == configured)
 				{
 					return action;
 				}
@@ -1303,15 +1499,55 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 	}
 
-	private static final class PresetAction
+	private static final class NativeMenuState
 	{
-		private final String label;
-		private final String configKey;
+		private final Menu menu;
+		private final MenuEntry[] originalEntries;
+		private final List<MenuEntry> sourceEntries;
+		private final List<MenuEntry> cancelEntries;
+		private final int pageCapacity;
+		private final int pageCount;
+		private int page;
 
-		private PresetAction(String label, String configKey)
+		private NativeMenuState(
+			Menu menu,
+			MenuEntry[] originalEntries,
+			List<MenuEntry> sourceEntries,
+			List<MenuEntry> cancelEntries,
+			int pageCapacity)
 		{
-			this.label = label;
-			this.configKey = configKey;
+			this.menu = menu;
+			this.originalEntries = originalEntries;
+			this.sourceEntries = sourceEntries;
+			this.cancelEntries = cancelEntries;
+			this.pageCapacity = pageCapacity;
+			this.pageCount = Math.max(1,
+				(sourceEntries.size() + pageCapacity - 1) / pageCapacity);
+		}
+
+		private static NativeMenuState create(Menu menu, MenuEntry[] entries)
+		{
+			List<MenuEntry> sources = new ArrayList<>();
+			List<MenuEntry> cancels = new ArrayList<>();
+			for (MenuEntry entry : entries)
+			{
+				if (entry.getType() == MenuAction.CANCEL)
+				{
+					cancels.add(entry);
+				}
+				else
+				{
+					sources.add(entry);
+				}
+			}
+			int unpagedCapacity = MAX_NATIVE_MENU_ROWS - cancels.size();
+			if (sources.size() <= unpagedCapacity)
+			{
+				return null;
+			}
+			int pageCapacity = Math.max(1, unpagedCapacity - 2);
+			return new NativeMenuState(menu, entries.clone(), sources, cancels, pageCapacity);
 		}
 	}
+
 }

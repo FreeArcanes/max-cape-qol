@@ -1,8 +1,7 @@
 package com.freearcanes.maxcapehotkeys;
 
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.Map;
+import java.util.List;
 import java.util.Set;
 import org.junit.Test;
 
@@ -12,28 +11,27 @@ import static org.junit.Assert.assertFalse;
 public class ShortcutAllocatorTest
 {
 	@Test
-	public void overridesRemainStableAndAutomaticKeysStayUnique()
+	public void automaticKeysRespectReservationsAndStayUnique()
 	{
-		Map<String, Character> overrides = ShortcutAllocator.parseOverrides(
-			"Fishing Guild=F, Farming Guild=A, Hunter Guild=H");
-		Map<String, Character> allocated = ShortcutAllocator.allocate(
+		List<Character> allocated = ShortcutAllocator.allocateAll(
 			Arrays.asList("Fishing Guild", "Farming Guild", "Feldip Hills", "Hunter Guild"),
-			overrides,
 			Set.of('0', '1', '2', '3'));
 
-		assertEquals(Character.valueOf('F'), allocated.get("Fishing Guild"));
-		assertEquals(Character.valueOf('A'), allocated.get("Farming Guild"));
-		assertEquals(Character.valueOf('H'), allocated.get("Hunter Guild"));
-		assertFalse(allocated.values().contains('1'));
-		assertEquals(allocated.size(), Set.copyOf(allocated.values()).size());
+		assertFalse(allocated.contains('0'));
+		assertFalse(allocated.contains('1'));
+		assertFalse(allocated.contains('2'));
+		assertFalse(allocated.contains('3'));
+		assertEquals(allocated.size(), Set.copyOf(allocated).size());
 	}
 
 	@Test
-	public void malformedOverridesAreIgnored()
+	public void duplicateLabelsReceiveDifferentEntryShortcuts()
 	{
-		Map<String, Character> overrides = ShortcutAllocator.parseOverrides(
-			"Hunter Guild=HH, Missing equals, Home=!, Crafting Guild=C");
+		List<Character> allocated = ShortcutAllocator.allocateAll(
+			Arrays.asList("Boat", "Boat", "Boat"), Set.of('0'));
 
-		assertEquals(Collections.singletonMap("crafting guild", 'C'), overrides);
+		assertEquals(3, allocated.size());
+		assertEquals(3, Set.copyOf(allocated).size());
+		assertFalse(allocated.contains('0'));
 	}
 }

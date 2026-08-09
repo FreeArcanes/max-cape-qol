@@ -1,90 +1,44 @@
 package com.freearcanes.maxcapehotkeys;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 final class ShortcutAllocator
 {
+	private static final Pattern TAG_PATTERN = Pattern.compile("<[^>]+>");
+	private static final Pattern NON_ALPHANUMERIC_PATTERN = Pattern.compile("[^a-z0-9]+");
+	private static final Pattern WORD_SEPARATOR_PATTERN = Pattern.compile("[^A-Za-z0-9]+");
+
 	private ShortcutAllocator()
 	{
 	}
 
-	static Map<String, Character> parseOverrides(String value)
+	/** Allocate one unique shortcut per entry, including duplicate labels. */
+	static List<Character> allocateAll(List<String> labels, Set<Character> reserved)
 	{
-		if (value == null || value.trim().isEmpty())
-		{
-			return Collections.emptyMap();
-		}
-
-		Map<String, Character> result = new LinkedHashMap<>();
-		for (String token : value.split("[,;\\n]"))
-		{
-			String[] pair = token.split("=", 2);
-			if (pair.length != 2)
-			{
-				continue;
-			}
-			String name = normalize(pair[0]);
-			String key = pair[1].trim();
-			if (name.isEmpty() || key.length() != 1)
-			{
-				continue;
-			}
-			char character = Character.toUpperCase(key.charAt(0));
-			if (Character.isLetterOrDigit(character))
-			{
-				result.put(name, character);
-			}
-		}
-		return result;
-	}
-
-	static Map<String, Character> allocate(
-		List<String> labels,
-		Map<String, Character> overrides,
-		Set<Character> reserved)
-	{
-		Map<String, Character> result = new LinkedHashMap<>();
+		List<Character> result = new ArrayList<>(labels.size());
 		Set<Character> used = new LinkedHashSet<>();
 		for (char character : reserved)
 		{
 			used.add(Character.toUpperCase(character));
 		}
 
-		// Reserve explicit choices before generating any automatic keys. This
-		// prevents an earlier unconfigured entry from stealing a later user's
-		// configured key (for example Feldip Hills taking Hunter Guild's H).
 		for (String label : labels)
 		{
-			Character preferred = overrides.get(normalize(label));
-			if (preferred != null && !used.contains(preferred))
-			{
-				result.put(label, preferred);
-				used.add(preferred);
-			}
-		}
-
-		for (String label : labels)
-		{
-			if (result.containsKey(label))
-			{
-				continue;
-			}
+			Character shortcut = null;
 			for (char candidate : candidates(label))
 			{
-				if (!used.contains(candidate))
+				if (used.add(candidate))
 				{
-					result.put(label, candidate);
-					used.add(candidate);
+					shortcut = candidate;
 					break;
 				}
 			}
+			result.add(shortcut);
 		}
 		return result;
 	}
@@ -92,7 +46,7 @@ final class ShortcutAllocator
 	private static List<Character> candidates(String label)
 	{
 		List<Character> result = new ArrayList<>();
-		for (String word : label.split("[^A-Za-z0-9]+"))
+		for (String word : WORD_SEPARATOR_PATTERN.split(label))
 		{
 			if (!word.isEmpty())
 			{
@@ -120,12 +74,13 @@ final class ShortcutAllocator
 
 	static String normalize(String value)
 	{
-		return value == null
-			? ""
-			: value.replaceAll("<[^>]+>", "")
-				.trim()
-				.toLowerCase(Locale.ENGLISH)
-				.replaceAll("[^a-z0-9]+", " ")
-				.trim();
+		if (value == null)
+		{
+			return "";
+		}
+		String withoutTags = TAG_PATTERN.matcher(value).replaceAll("")
+			.trim()
+			.toLowerCase(Locale.ENGLISH);
+		return NON_ALPHANUMERIC_PATTERN.matcher(withoutTags).replaceAll(" ").trim();
 	}
 }
