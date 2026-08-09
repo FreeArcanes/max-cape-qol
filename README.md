@@ -6,6 +6,9 @@ Keyboard navigation for the inventory and equipped Max cape right-click menus.
 2. Press `1` for Teleports, `2` for Spellbook, or `3` for Features.
 3. Press the shortcut displayed beside the destination or feature.
 
+You can also hover a native submenu with the mouse and press one of its visible
+shortcuts immediately; pressing the initial category key is optional.
+
 For example, right-click an inventory cape, press `1`, then press `H` for Hunter
 Guild. When the cape is equipped, the shared defaults are `M` for Home, `C` for
 Crafting Guild, `G` for Guild Teleports, `4` for Skilling Areas, `5` for POH

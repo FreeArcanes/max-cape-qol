@@ -10,6 +10,7 @@ import net.runelite.api.ItemContainer;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
+import net.runelite.api.Point;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.api.ItemID;
 import net.runelite.client.RuneLite;
@@ -21,7 +22,6 @@ import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -235,7 +235,7 @@ public class MaxCapeHotkeysPluginTest
 		assertTrue(teleports.getOption().contains("[1]"));
 
 		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
-		assertFalse("Submenu-owned entries must not be moved or mutated",
+		assertTrue("Native hover submenus should display the same shortcut",
 			hunter.getOption().contains("[H]"));
 
 		ArgumentCaptor<MenuEntry[]> visible = ArgumentCaptor.forClass(MenuEntry[].class);
@@ -253,6 +253,37 @@ public class MaxCapeHotkeysPluginTest
 		plugin.keyTyped(typedH);
 		verify(typedH).consume();
 		verify(client).menuAction(4, 1234, MenuAction.CC_OP, 7, -1,
+			"Hunter Guild", "");
+	}
+
+	@Test
+	public void hoveringTeleportsActivatesDestinationWithoutInitialCategoryKey()
+	{
+		MenuEntry hunter = entry("Hunter Guild", "", -1, MenuAction.CC_OP, null);
+		when(hunter.getParam0()).thenReturn(5);
+		when(hunter.getParam1()).thenReturn(2468);
+		when(hunter.getIdentifier()).thenReturn(11);
+		Menu teleportSubmenu = mock(Menu.class);
+		when(teleportSubmenu.getMenuEntries()).thenReturn(new MenuEntry[] {hunter});
+		MenuEntry teleports = entry("Teleports", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, teleportSubmenu);
+		MenuEntry cancel = entry("Cancel", "", -1, MenuAction.CANCEL, null);
+		MenuEntry[] rootEntries = {cancel, teleports};
+
+		when(rootMenu.getMenuEntries()).thenReturn(rootEntries);
+		when(rootMenu.getMenuX()).thenReturn(100);
+		when(rootMenu.getMenuY()).thenReturn(100);
+		when(rootMenu.getMenuWidth()).thenReturn(200);
+		when(rootMenu.getMenuHeight()).thenReturn(49);
+		when(client.getMouseCanvasPosition()).thenReturn(new Point(110, 126));
+
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(rootEntries);
+		plugin.onMenuOpened(opened);
+		assertTrue(hunter.getOption().contains("[H]"));
+
+		plugin.keyPressed(key(KeyEvent.VK_H, 'h'));
+		verify(client).menuAction(5, 2468, MenuAction.CC_OP, 11, -1,
 			"Hunter Guild", "");
 	}
 

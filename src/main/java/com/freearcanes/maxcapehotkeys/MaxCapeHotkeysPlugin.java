@@ -23,6 +23,7 @@ import net.runelite.api.ItemID;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
+import net.runelite.api.Point;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.MenuOptionClicked;
@@ -59,6 +60,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private final Map<MenuEntry, String> originalOptions = new IdentityHashMap<>();
 	private final Map<MenuEntry, RootAction> rootActions = new LinkedHashMap<>();
 	private final Map<Keybind, DestinationAction> destinationsByKey = new LinkedHashMap<>();
+	private final Map<Menu, Map<Keybind, DestinationAction>> nativeBindingsByMenu = new IdentityHashMap<>();
 	private final Deque<MenuEntry> submenuPath = new ArrayDeque<>();
 	private MenuEntry[] rootEntries;
 	private MenuEntry cancelEntry;
@@ -124,6 +126,11 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		for (Map.Entry<MenuEntry, RootAction> action : rootActions.entrySet())
 		{
 			setHint(action.getKey(), rootKey(action.getValue()).toString(), colorFor(action.getValue()));
+			Menu submenu = action.getKey().getSubMenu();
+			if (submenu != null)
+			{
+				decorateNativeSubmenu(action.getKey(), submenu, action.getValue());
+			}
 		}
 		client.getMenu().setMenuEntries(rootEntries);
 	}
@@ -175,12 +182,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			return;
 		}
 
-		if (activeRootEntry == null)
-		{
-			return;
-		}
-
-		if (event.getModifiersEx() == 0
+		if (activeRootEntry != null && event.getModifiersEx() == 0
 			&& (event.getKeyCode() == KeyEvent.VK_0
 				|| event.getKeyCode() == KeyEvent.VK_NUMPAD0
 				|| event.getKeyCode() == KeyEvent.VK_BACK_SPACE))
@@ -191,14 +193,16 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			return;
 		}
 
-		DestinationAction action = destinationFor(event);
+		DestinationAction action = activeRootEntry == null
+			? hoveredDestinationFor(event)
+			: destinationFor(event);
 		if (action != null)
 		{
 			event.consume();
 			suppressNextTyped = true;
 			if (action.entry.getSubMenu() != null)
 			{
-				clientThread.invokeLater(() -> openNestedSubmenu(action.entry));
+				clientThread.invokeLater(() -> openDestinationSubmenu(action));
 			}
 			else
 			{
@@ -239,6 +243,16 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		showCurrentSubmenu();
 	}
 
+	private void openDestinationSubmenu(DestinationAction action)
+	{
+		if (activeRootEntry != action.rootEntry)
+		{
+			submenuPath.clear();
+			activeRootEntry = action.rootEntry;
+		}
+		openNestedSubmenu(action.entry);
+	}
+
 	private void showCurrentSubmenu()
 	{
 		if (rootEntries == null || !client.isMenuOpen())
@@ -255,6 +269,46 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 
 		MenuEntry[] submenuEntries = submenu.getMenuEntries();
+		Map<MenuEntry, Keybind> shortcutByEntry = allocateShortcuts(submenuEntries);
+		destinationsByKey.clear();
+
+		List<MenuEntry> visibleEntries = new ArrayList<>();
+		Color submenuColor = colorFor(rootActions.get(activeRootEntry));
+		if (cancelEntry != null
+			&& Arrays.stream(submenuEntries).noneMatch(entry -> entry.getType() == MenuAction.CANCEL))
+		{
+			visibleEntries.add(cancelEntry);
+		}
+		for (MenuEntry source : submenuEntries)
+		{
+			if (source.getType() == MenuAction.CANCEL)
+			{
+				if (cancelEntry != null)
+				{
+					visibleEntries.add(cancelEntry);
+				}
+				continue;
+			}
+			Keybind shortcut = shortcutByEntry.get(source);
+			String originalOption = baseOption(source);
+			String nestedIndicator = source.getSubMenu() == null ? "" : " >";
+			String displayOption = shortcut == null
+				? originalOption
+				: hintText(shortcut.toString(), originalOption, submenuColor);
+			displayOption += nestedIndicator;
+			MenuEntry displayEntry = copyToRootMenu(source, displayOption);
+			visibleEntries.add(displayEntry);
+			if (shortcut != null)
+			{
+				destinationsByKey.put(shortcut,
+					new DestinationAction(source, originalOption, activeRootEntry));
+			}
+		}
+		client.getMenu().setMenuEntries(visibleEntries.toArray(new MenuEntry[0]));
+	}
+
+	private Map<MenuEntry, Keybind> allocateShortcuts(MenuEntry[] submenuEntries)
+	{
 		List<MenuEntry> actionable = new ArrayList<>();
 		List<String> labels = new ArrayList<>();
 		// Menu arrays are reversed: walk backwards to allocate keys top-to-bottom.
@@ -268,8 +322,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			actionable.add(entry);
 			labels.add(baseOption(entry));
 		}
-
-		destinationsByKey.clear();
 
 		Map<MenuEntry, Keybind> shortcutByEntry = new IdentityHashMap<>();
 		Set<Keybind> usedBindings = new LinkedHashSet<>();
@@ -310,38 +362,36 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			}
 		}
 
-		List<MenuEntry> visibleEntries = new ArrayList<>();
-		Color submenuColor = colorFor(rootActions.get(activeRootEntry));
-		if (cancelEntry != null
-			&& Arrays.stream(submenuEntries).noneMatch(entry -> entry.getType() == MenuAction.CANCEL))
+		return shortcutByEntry;
+	}
+
+	private void decorateNativeSubmenu(MenuEntry rootEntry, Menu submenu, RootAction rootAction)
+	{
+		MenuEntry[] entries = submenu.getMenuEntries();
+		Map<MenuEntry, Keybind> shortcuts = allocateShortcuts(entries);
+		Map<Keybind, DestinationAction> actions = new LinkedHashMap<>();
+		Color color = colorFor(rootAction);
+
+		for (MenuEntry entry : entries)
 		{
-			visibleEntries.add(cancelEntry);
-		}
-		for (MenuEntry source : submenuEntries)
-		{
-			if (source.getType() == MenuAction.CANCEL)
+			if (entry.getType() == MenuAction.CANCEL)
 			{
-				if (cancelEntry != null)
-				{
-					visibleEntries.add(cancelEntry);
-				}
 				continue;
 			}
-			Keybind shortcut = shortcutByEntry.get(source);
-			String originalOption = baseOption(source);
-			String nestedIndicator = source.getSubMenu() == null ? "" : " >";
-			String displayOption = shortcut == null
-				? originalOption
-				: hintText(shortcut.toString(), originalOption, submenuColor);
-			displayOption += nestedIndicator;
-			MenuEntry displayEntry = copyToRootMenu(source, displayOption);
-			visibleEntries.add(displayEntry);
+			String originalOption = baseOption(entry);
+			Keybind shortcut = shortcuts.get(entry);
 			if (shortcut != null)
 			{
-				destinationsByKey.put(shortcut, new DestinationAction(source, originalOption));
+				setHint(entry, shortcut.toString(), color);
+				actions.put(shortcut, new DestinationAction(entry, originalOption, rootEntry));
+			}
+			Menu nested = entry.getSubMenu();
+			if (nested != null)
+			{
+				decorateNativeSubmenu(rootEntry, nested, rootAction);
 			}
 		}
-		client.getMenu().setMenuEntries(visibleEntries.toArray(new MenuEntry[0]));
+		nativeBindingsByMenu.put(submenu, actions);
 	}
 
 	private void goBack()
@@ -431,6 +481,83 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			}
 		}
 		return null;
+	}
+
+	private DestinationAction hoveredDestinationFor(KeyEvent event)
+	{
+		Point mouse = client.getMouseCanvasPosition();
+		Menu hoveredMenu = deepestMenuAt(client.getMenu(), mouse);
+		if (hoveredMenu == null)
+		{
+			return null;
+		}
+
+		Menu targetMenu = hoveredMenu;
+		MenuEntry hoveredEntry = hoveredEntryAt(hoveredMenu, mouse);
+		if (hoveredEntry != null && hoveredEntry.getSubMenu() != null)
+		{
+			targetMenu = hoveredEntry.getSubMenu();
+		}
+
+		Map<Keybind, DestinationAction> bindings = nativeBindingsByMenu.get(targetMenu);
+		if (bindings == null)
+		{
+			return null;
+		}
+		for (Map.Entry<Keybind, DestinationAction> binding : bindings.entrySet())
+		{
+			if (binding.getKey().matches(event) || matchesNumpadAlias(binding.getKey(), event))
+			{
+				return binding.getValue();
+			}
+		}
+		return null;
+	}
+
+	private static Menu deepestMenuAt(Menu menu, Point mouse)
+	{
+		Menu deepest = null;
+		for (MenuEntry entry : menu.getMenuEntries())
+		{
+			Menu submenu = entry.getSubMenu();
+			if (submenu == null)
+			{
+				continue;
+			}
+			Menu nested = deepestMenuAt(submenu, mouse);
+			if (nested != null)
+			{
+				deepest = nested;
+			}
+		}
+		if (deepest != null)
+		{
+			return deepest;
+		}
+		return contains(menu, mouse) ? menu : null;
+	}
+
+	private static boolean contains(Menu menu, Point point)
+	{
+		int width = menu.getMenuWidth();
+		int height = menu.getMenuHeight();
+		return width > 0 && height > 0
+			&& point.getX() > menu.getMenuX()
+			&& point.getX() < menu.getMenuX() + width
+			&& point.getY() > menu.getMenuY()
+			&& point.getY() < menu.getMenuY() + height;
+	}
+
+	private static MenuEntry hoveredEntryAt(Menu menu, Point mouse)
+	{
+		MenuEntry[] entries = menu.getMenuEntries();
+		int offset = mouse.getY() - menu.getMenuY() - 19;
+		if (offset < 0)
+		{
+			return null;
+		}
+		int index = entries.length - 1 - offset / 15;
+		return index >= 0 && index < entries.length ? entries[index] : null;
 	}
 
 	private Keybind configuredKeyForLabel(String label)
@@ -694,6 +821,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		originalOptions.clear();
 		rootActions.clear();
 		destinationsByKey.clear();
+		nativeBindingsByMenu.clear();
 		submenuPath.clear();
 		rootEntries = null;
 		cancelEntry = null;
@@ -777,11 +905,13 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	{
 		private final MenuEntry entry;
 		private final String originalOption;
+		private final MenuEntry rootEntry;
 
-		private DestinationAction(MenuEntry entry, String originalOption)
+		private DestinationAction(MenuEntry entry, String originalOption, MenuEntry rootEntry)
 		{
 			this.entry = entry;
 			this.originalOption = originalOption;
+			this.rootEntry = rootEntry;
 		}
 	}
 }
