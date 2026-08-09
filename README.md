@@ -16,6 +16,70 @@ gameplay.
 - Global or per-category shortcut colors and adjustable menu transparency.
 - Copyable nested-key presets make layouts easy to share.
 
+## Screenshots
+
+The examples below use a customized key and color layout; every shown shortcut
+can be changed in the RuneLite settings panel.
+
+### Inventory menus
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/inventory-root-menu.png" alt="Max cape inventory menu with category shortcuts" width="100%"><br>
+      <sub>Inventory category shortcuts</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/inventory-teleports-menu.png" alt="Max cape inventory teleport destination shortcuts" width="100%"><br>
+      <sub>Teleport destinations</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/inventory-spellbook-menu.png" alt="Magic cape spellbook shortcuts opened through the Max cape" width="100%"><br>
+      <sub>Magic cape spellbooks</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/inventory-features-menu.png" alt="Max cape feature shortcuts" width="100%"><br>
+      <sub>Nested cape features</sub>
+    </td>
+  </tr>
+</table>
+
+### Equipped cape menus
+
+<table>
+  <tr>
+    <td width="33%" align="center">
+      <img src="docs/images/equipped-root-menu.png" alt="Equipped Max cape menu shortcuts" width="100%"><br>
+      <sub>Equipped cape actions</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="docs/images/equipped-poh-portals-menu.png" alt="Equipped Max cape player-owned house portal shortcuts" width="100%"><br>
+      <sub>POH portals</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="docs/images/equipped-guild-teleports-menu.png" alt="Equipped Max cape guild teleport shortcuts" width="100%"><br>
+      <sub>Guild teleports</sub>
+    </td>
+  </tr>
+</table>
+
+### Settings
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/settings-overview.png" alt="Max Cape QOL appearance, color, action, and sharing settings"><br>
+      <sub>Appearance, category keys, and preset sharing</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/settings-nested-actions.png" alt="Max Cape QOL nested action key settings"><br>
+      <sub>Editable nested-action keys</sub>
+    </td>
+  </tr>
+</table>
+
 ## Quick start
 
 1. Right-click the base Max cape in your inventory or equipment interface.
