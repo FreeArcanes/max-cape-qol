@@ -16,7 +16,7 @@ Portals, `2` for Spellbook, and `3` for Features.
 
 Every action has one keybind input shared across the inventory and equipped
 menus. For example, changing Home, Spellbook, or Features changes that action
-everywhere it appears. Wear, Use, Drop, Remove, and Examine are disabled by
+everywhere it appears. Wear, Use, and Remove are disabled by
 default but can be assigned explicitly. Press `0` or Backspace to return from a
 submenu. Nested menus are handled recursively, so feature actions such as Magic
 cape spellbook swapping receive shortcuts too. At deeper levels, `0` or

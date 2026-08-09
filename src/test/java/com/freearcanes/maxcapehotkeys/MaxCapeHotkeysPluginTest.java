@@ -24,6 +24,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -74,8 +75,6 @@ public class MaxCapeHotkeysPluginTest
 		when(config.featuresKey()).thenReturn(new Keybind(KeyEvent.VK_3, 0));
 		when(config.wearKey()).thenReturn(Keybind.NOT_SET);
 		when(config.useKey()).thenReturn(Keybind.NOT_SET);
-		when(config.dropKey()).thenReturn(Keybind.NOT_SET);
-		when(config.examineKey()).thenReturn(Keybind.NOT_SET);
 		when(config.homeKey()).thenReturn(new Keybind(KeyEvent.VK_M, 0));
 		when(config.craftingGuildKey()).thenReturn(new Keybind(KeyEvent.VK_C, 0));
 		when(config.guildTeleportsKey()).thenReturn(new Keybind(KeyEvent.VK_G, 0));
@@ -91,6 +90,33 @@ public class MaxCapeHotkeysPluginTest
 			invocation.<Runnable>getArgument(0).run();
 			return null;
 		}).when(clientThread).invokeLater(any(Runnable.class));
+	}
+
+	@Test
+	public void dropAndExamineRemainPlainGameActions()
+	{
+		Menu submenu = mock(Menu.class);
+		when(submenu.getMenuEntries()).thenReturn(new MenuEntry[0]);
+		MenuEntry teleports = entry("Teleports", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, submenu);
+		MenuEntry drop = entry("Drop", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.ITEM_FIFTH_OPTION, null);
+		MenuEntry examine = entry("Examine", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.EXAMINE_ITEM, null);
+		MenuEntry[] entries = {examine, drop, teleports};
+		when(rootMenu.getMenuEntries()).thenReturn(entries);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(entries);
+
+		plugin.onMenuOpened(opened);
+
+		assertTrue(teleports.getOption().contains("[1]"));
+		assertFalse(drop.getOption().contains("["));
+		assertFalse(examine.getOption().contains("["));
+		plugin.keyPressed(key(KeyEvent.VK_D, 'd'));
+		plugin.keyPressed(key(KeyEvent.VK_E, 'e'));
+		verify(client, never()).menuAction(anyInt(), anyInt(), any(MenuAction.class),
+			anyInt(), anyInt(), anyString(), anyString());
 	}
 
 	@Test

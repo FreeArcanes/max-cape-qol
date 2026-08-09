@@ -372,7 +372,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		for (int index = submenuEntries.length - 1; index >= 0; index--)
 		{
 			MenuEntry entry = submenuEntries[index];
-			if (entry.getType() == MenuAction.CANCEL)
+			if (entry.getType() == MenuAction.CANCEL || isIgnoredActionLabel(baseOption(entry)))
 			{
 				continue;
 			}
@@ -451,13 +451,17 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			case "features":
 			case "wear":
 			case "use":
-			case "drop":
 			case "remove":
-			case "examine":
 				return true;
 			default:
 				return false;
 		}
+	}
+
+	private static boolean isIgnoredActionLabel(String label)
+	{
+		String normalized = ShortcutAllocator.normalize(label);
+		return "drop".equals(normalized) || "examine".equals(normalized);
 	}
 
 	private void decorateNativeSubmenu(MenuEntry rootEntry, Menu submenu, RootAction rootAction)
@@ -679,12 +683,8 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				return config.wearKey();
 			case "use":
 				return config.useKey();
-			case "drop":
-				return config.dropKey();
 			case "remove":
 				return config.removeKey();
-			case "examine":
-				return config.examineKey();
 			case "warrior s guild":
 			case "warriors guild":
 				return config.warriorsGuildKey();
@@ -983,10 +983,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				return config.wearKey();
 			case INVENTORY_USE:
 				return config.useKey();
-			case INVENTORY_DROP:
-				return config.dropKey();
-			case INVENTORY_EXAMINE:
-				return config.examineKey();
 			case EQUIPPED_HOME:
 				return config.homeKey();
 			case EQUIPPED_CRAFTING_GUILD:
@@ -1003,8 +999,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				return config.featuresKey();
 			case EQUIPPED_REMOVE:
 				return config.removeKey();
-			case EQUIPPED_EXAMINE:
-				return config.examineKey();
 			default:
 				throw new IllegalArgumentException("Unhandled action " + action);
 		}
@@ -1087,7 +1081,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				color = config.featuresColor();
 				break;
 			default:
-				// Wear, Use, Drop, Remove, and Examine use the global color.
+				// Wear, Use, and Remove use the global color.
 				color = config.shortcutColor();
 		}
 		return color == null ? DEFAULT_HINT_COLOR : color;
@@ -1160,8 +1154,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		INVENTORY_FEATURES(MenuContext.INVENTORY, "features"),
 		INVENTORY_WEAR(MenuContext.INVENTORY, "wear"),
 		INVENTORY_USE(MenuContext.INVENTORY, "use"),
-		INVENTORY_DROP(MenuContext.INVENTORY, "drop"),
-		INVENTORY_EXAMINE(MenuContext.INVENTORY, "examine"),
 		EQUIPPED_HOME(MenuContext.EQUIPPED, "home"),
 		EQUIPPED_CRAFTING_GUILD(MenuContext.EQUIPPED, "crafting guild"),
 		EQUIPPED_GUILD_TELEPORTS(MenuContext.EQUIPPED, "guild teleports"),
@@ -1169,8 +1161,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		EQUIPPED_POH_PORTALS(MenuContext.EQUIPPED, "poh portals"),
 		EQUIPPED_SPELLBOOK(MenuContext.EQUIPPED, "spellbook"),
 		EQUIPPED_FEATURES(MenuContext.EQUIPPED, "features"),
-		EQUIPPED_REMOVE(MenuContext.EQUIPPED, "remove"),
-		EQUIPPED_EXAMINE(MenuContext.EQUIPPED, "examine");
+		EQUIPPED_REMOVE(MenuContext.EQUIPPED, "remove");
 
 		private final MenuContext context;
 		private final String option;

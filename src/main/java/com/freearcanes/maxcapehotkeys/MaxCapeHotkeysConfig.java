@@ -292,37 +292,13 @@ public interface MaxCapeHotkeysConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "dropKey",
-		name = "Drop",
-		description = "Drop the Max cape; disabled by default",
-		position = 10,
-		section = actionsSection
-	)
-	default Keybind dropKey()
-	{
-		return Keybind.NOT_SET;
-	}
-
-	@ConfigItem(
 		keyName = "removeKey",
 		name = "Remove",
 		description = "Remove the equipped Max cape; disabled by default",
-		position = 11,
+		position = 10,
 		section = actionsSection
 	)
 	default Keybind removeKey()
-	{
-		return Keybind.NOT_SET;
-	}
-
-	@ConfigItem(
-		keyName = "examineKey",
-		name = "Examine",
-		description = "Examine the Max cape; disabled by default",
-		position = 12,
-		section = actionsSection
-	)
-	default Keybind examineKey()
 	{
 		return Keybind.NOT_SET;
 	}
