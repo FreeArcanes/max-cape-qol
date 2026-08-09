@@ -449,8 +449,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			case "poh portals":
 			case "spellbook":
 			case "features":
-			case "use":
-			case "remove":
 				return true;
 			default:
 				return false;
@@ -461,7 +459,9 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	{
 		String normalized = ShortcutAllocator.normalize(label);
 		return "wear".equals(normalized)
+			|| "use".equals(normalized)
 			|| "drop".equals(normalized)
+			|| "remove".equals(normalized)
 			|| "examine".equals(normalized);
 	}
 
@@ -680,10 +680,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				return config.spellbookKey();
 			case "features":
 				return config.featuresKey();
-			case "use":
-				return config.useKey();
-			case "remove":
-				return config.removeKey();
 			case "warrior s guild":
 			case "warriors guild":
 				return config.warriorsGuildKey();
@@ -978,8 +974,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				return config.spellbookKey();
 			case INVENTORY_FEATURES:
 				return config.featuresKey();
-			case INVENTORY_USE:
-				return config.useKey();
 			case EQUIPPED_HOME:
 				return config.homeKey();
 			case EQUIPPED_CRAFTING_GUILD:
@@ -994,8 +988,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				return config.spellbookKey();
 			case EQUIPPED_FEATURES:
 				return config.featuresKey();
-			case EQUIPPED_REMOVE:
-				return config.removeKey();
 			default:
 				throw new IllegalArgumentException("Unhandled action " + action);
 		}
@@ -1078,7 +1070,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				color = config.featuresColor();
 				break;
 			default:
-				// Use and Remove use the global color.
 				color = config.shortcutColor();
 		}
 		return color == null ? DEFAULT_HINT_COLOR : color;
@@ -1149,15 +1140,13 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		INVENTORY_TELEPORTS(MenuContext.INVENTORY, "teleports"),
 		INVENTORY_SPELLBOOK(MenuContext.INVENTORY, "spellbook"),
 		INVENTORY_FEATURES(MenuContext.INVENTORY, "features"),
-		INVENTORY_USE(MenuContext.INVENTORY, "use"),
 		EQUIPPED_HOME(MenuContext.EQUIPPED, "home"),
 		EQUIPPED_CRAFTING_GUILD(MenuContext.EQUIPPED, "crafting guild"),
 		EQUIPPED_GUILD_TELEPORTS(MenuContext.EQUIPPED, "guild teleports"),
 		EQUIPPED_SKILLING_AREAS(MenuContext.EQUIPPED, "skilling areas"),
 		EQUIPPED_POH_PORTALS(MenuContext.EQUIPPED, "poh portals"),
 		EQUIPPED_SPELLBOOK(MenuContext.EQUIPPED, "spellbook"),
-		EQUIPPED_FEATURES(MenuContext.EQUIPPED, "features"),
-		EQUIPPED_REMOVE(MenuContext.EQUIPPED, "remove");
+		EQUIPPED_FEATURES(MenuContext.EQUIPPED, "features");
 
 		private final MenuContext context;
 		private final String option;

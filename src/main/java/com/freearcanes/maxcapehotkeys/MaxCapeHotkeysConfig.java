@@ -267,30 +267,6 @@ public interface MaxCapeHotkeysConfig extends Config
 		return new Keybind(KeyEvent.VK_3, 0);
 	}
 
-	@ConfigItem(
-		keyName = "useKey",
-		name = "Use",
-		description = "Select Use on the Max cape; disabled by default",
-		position = 8,
-		section = actionsSection
-	)
-	default Keybind useKey()
-	{
-		return Keybind.NOT_SET;
-	}
-
-	@ConfigItem(
-		keyName = "removeKey",
-		name = "Remove",
-		description = "Remove the equipped Max cape; disabled by default",
-		position = 9,
-		section = actionsSection
-	)
-	default Keybind removeKey()
-	{
-		return Keybind.NOT_SET;
-	}
-
 	@ConfigItem(keyName = "warriorsGuildKey", name = "Warrior's Guild", description = "Warrior's Guild teleport", position = 0, section = destinationSection)
 	default Keybind warriorsGuildKey() { return new Keybind(KeyEvent.VK_W, 0); }
 

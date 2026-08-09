@@ -14,10 +14,9 @@ Guild. When the cape is equipped, the shared defaults are `M` for Home, `C` for
 Crafting Guild, `G` for Guild Teleports, `4` for Skilling Areas, `5` for POH
 Portals, `2` for Spellbook, and `3` for Features.
 
-Every action has one keybind input shared across the inventory and equipped
-menus. For example, changing Home, Spellbook, or Features changes that action
-everywhere it appears. Use and Remove are disabled by
-default but can be assigned explicitly. Press `0` or Backspace to return from a
+Every supported cape function has one keybind input shared across the inventory
+and equipped menus. For example, changing Home, Spellbook, or Features changes
+that action everywhere it appears. Press `0` or Backspace to return from a
 submenu. Nested menus are handled recursively, so feature actions such as Magic
 cape spellbook swapping receive shortcuts too. At deeper levels, `0` or
 Backspace returns one menu at a time. The plugin only captures keys while a
