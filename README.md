@@ -22,7 +22,12 @@ cape spellbook swapping receive shortcuts too. At deeper levels, `0` or
 Backspace returns one menu at a time. The plugin only captures keys while a
 matching Max cape menu is open.
 
-Shortcut colors are configurable. Use one global color, or enable **Use
+Long menus are split into bounded pages so they stay inside the game canvas.
+Use `Page Up` and `Page Down`, or click the page controls, to move between them;
+destination hotkeys continue to work even when their row is on another page.
+
+Menu transparency and shortcut colors are configurable under **Menu
+appearance**. Use one global color, or enable **Use
 individual colors** and expand **Individual action colors** to choose separate
 colors for Teleports, Guild Teleports, Skilling Areas, POH Portals, Spellbook,
 Features, Home, and Crafting Guild. Destination letters inherit the color of

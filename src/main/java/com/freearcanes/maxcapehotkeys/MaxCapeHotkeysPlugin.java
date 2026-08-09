@@ -26,6 +26,7 @@ import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.Point;
+import net.runelite.api.events.BeforeMenuRender;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.MenuOptionClicked;
@@ -47,6 +48,12 @@ import net.runelite.client.plugins.PluginDescriptor;
 public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 {
 	private static final Color DEFAULT_HINT_COLOR = new Color(0x66D9EF);
+	private static final int MAX_SYNTHETIC_MENU_ROWS = 14;
+	private static final int MIN_SYNTHETIC_MENU_ROWS = 6;
+	private static final int MENU_HEADER_HEIGHT = 19;
+	private static final int MENU_ENTRY_HEIGHT = 15;
+	private static final String PREVIOUS_PAGE = "[PgUp] Previous page";
+	private static final String NEXT_PAGE = "[PgDn] Next page";
 	private static final PresetAction[] PRESET_ACTIONS =
 	{
 		new PresetAction("Home", "homeKey"),
@@ -101,6 +108,8 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private MenuEntry cancelEntry;
 	private MenuContext menuContext;
 	private MenuEntry activeRootEntry;
+	private int submenuPage;
+	private int submenuPageCount = 1;
 	private boolean suppressNextTyped;
 
 	@Override
@@ -171,6 +180,23 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	}
 
 	@Subscribe
+	public void onBeforeMenuRender(BeforeMenuRender event)
+	{
+		if (rootEntries == null)
+		{
+			return;
+		}
+		int transparency = Math.max(0, Math.min(90, config.menuTransparency()));
+		if (transparency == 0)
+		{
+			return;
+		}
+		int alpha = 255 - transparency * 255 / 100;
+		client.drawOriginalMenu(alpha);
+		event.consume();
+	}
+
+	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
 		if (!MaxCapeHotkeysConfig.GROUP.equals(event.getGroup()))
@@ -195,6 +221,18 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onMenuOptionClicked(MenuOptionClicked event)
 	{
+		if (activeRootEntry != null && PREVIOUS_PAGE.equals(event.getMenuOption()))
+		{
+			event.consume();
+			clientThread.invokeLater(() -> changePage(-1));
+			return;
+		}
+		if (activeRootEntry != null && NEXT_PAGE.equals(event.getMenuOption()))
+		{
+			event.consume();
+			clientThread.invokeLater(() -> changePage(1));
+			return;
+		}
 		if (rootEntries != null)
 		{
 			clearSession(true);
@@ -236,6 +274,21 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			{
 				clientThread.invokeLater(() -> activate(rootEntry, baseOption(rootEntry)));
 			}
+			return;
+		}
+
+		if (activeRootEntry != null && event.getModifiersEx() == 0
+			&& event.getKeyCode() == KeyEvent.VK_PAGE_UP && submenuPage > 0)
+		{
+			event.consume();
+			clientThread.invokeLater(() -> changePage(-1));
+			return;
+		}
+		if (activeRootEntry != null && event.getModifiersEx() == 0
+			&& event.getKeyCode() == KeyEvent.VK_PAGE_DOWN && submenuPage + 1 < submenuPageCount)
+		{
+			event.consume();
+			clientThread.invokeLater(() -> changePage(1));
 			return;
 		}
 
@@ -289,6 +342,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private void openRootSubmenu(MenuEntry rootEntry)
 	{
 		submenuPath.clear();
+		submenuPage = 0;
 		activeRootEntry = rootEntry;
 		submenuPath.addLast(rootEntry);
 		showCurrentSubmenu();
@@ -297,6 +351,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private void openNestedSubmenu(MenuEntry submenuEntry)
 	{
 		submenuPath.addLast(submenuEntry);
+		submenuPage = 0;
 		showCurrentSubmenu();
 	}
 
@@ -329,23 +384,50 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		Map<MenuEntry, Keybind> shortcutByEntry = allocateShortcuts(submenuEntries);
 		destinationsByKey.clear();
 
-		List<MenuEntry> visibleEntries = new ArrayList<>();
-		Color submenuColor = colorFor(rootActions.get(activeRootEntry));
-		if (cancelEntry != null
-			&& Arrays.stream(submenuEntries).noneMatch(entry -> entry.getType() == MenuAction.CANCEL))
-		{
-			visibleEntries.add(cancelEntry);
-		}
+		List<MenuEntry> sourceEntries = new ArrayList<>();
 		for (MenuEntry source : submenuEntries)
 		{
 			if (source.getType() == MenuAction.CANCEL)
 			{
-				if (cancelEntry != null)
-				{
-					visibleEntries.add(cancelEntry);
-				}
 				continue;
 			}
+			sourceEntries.add(source);
+			Keybind shortcut = shortcutByEntry.get(source);
+			if (shortcut != null)
+			{
+				destinationsByKey.put(shortcut,
+					new DestinationAction(source, baseOption(source), activeRootEntry));
+			}
+		}
+
+		boolean showCancel = cancelEntry != null;
+		int rowLimit = syntheticMenuRowLimit();
+		int unpagedCapacity = rowLimit - (showCancel ? 1 : 0);
+		int pageCapacity = sourceEntries.size() <= unpagedCapacity
+			? Math.max(1, unpagedCapacity)
+			: Math.max(1, unpagedCapacity - 2);
+		submenuPageCount = Math.max(1,
+			(sourceEntries.size() + pageCapacity - 1) / pageCapacity);
+		submenuPage = Math.max(0, Math.min(submenuPage, submenuPageCount - 1));
+		int fromIndex = Math.min(sourceEntries.size(), submenuPage * pageCapacity);
+		int toIndex = Math.min(sourceEntries.size(), fromIndex + pageCapacity);
+
+		List<MenuEntry> visibleEntries = new ArrayList<>();
+		Color submenuColor = colorFor(rootActions.get(activeRootEntry));
+		if (showCancel)
+		{
+			visibleEntries.add(cancelEntry);
+		}
+		if (submenuPage > 0)
+		{
+			visibleEntries.add(pageNavigationEntry(PREVIOUS_PAGE));
+		}
+		if (submenuPage + 1 < submenuPageCount)
+		{
+			visibleEntries.add(pageNavigationEntry(NEXT_PAGE));
+		}
+		for (MenuEntry source : sourceEntries.subList(fromIndex, toIndex))
+		{
 			Keybind shortcut = shortcutByEntry.get(source);
 			String originalOption = baseOption(source);
 			String nestedIndicator = source.getSubMenu() == null ? "" : " >";
@@ -355,13 +437,44 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			displayOption += nestedIndicator;
 			MenuEntry displayEntry = copyToRootMenu(source, displayOption);
 			visibleEntries.add(displayEntry);
-			if (shortcut != null)
-			{
-				destinationsByKey.put(shortcut,
-					new DestinationAction(source, originalOption, activeRootEntry));
-			}
 		}
 		client.getMenu().setMenuEntries(visibleEntries.toArray(new MenuEntry[0]));
+	}
+
+	private int syntheticMenuRowLimit()
+	{
+		int canvasHeight = client.getCanvasHeight();
+		if (canvasHeight <= 0)
+		{
+			return MAX_SYNTHETIC_MENU_ROWS;
+		}
+		int availableHeight = canvasHeight - Math.max(0, client.getMenu().getMenuY()) - 8;
+		int availableRows = (availableHeight - MENU_HEADER_HEIGHT) / MENU_ENTRY_HEIGHT;
+		return Math.max(MIN_SYNTHETIC_MENU_ROWS,
+			Math.min(MAX_SYNTHETIC_MENU_ROWS, availableRows));
+	}
+
+	private MenuEntry pageNavigationEntry(String option)
+	{
+		MenuEntry entry = client.getMenu().createMenuEntry(-1);
+		entry.setOption(option);
+		entry.setTarget("");
+		entry.setType(MenuAction.RUNELITE);
+		return entry;
+	}
+
+	private void changePage(int amount)
+	{
+		if (activeRootEntry == null)
+		{
+			return;
+		}
+		int target = Math.max(0, Math.min(submenuPage + amount, submenuPageCount - 1));
+		if (target != submenuPage)
+		{
+			submenuPage = target;
+			showCurrentSubmenu();
+		}
 	}
 
 	private Map<MenuEntry, Keybind> allocateShortcuts(MenuEntry[] submenuEntries)
@@ -496,6 +609,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	private void goBack()
 	{
+		submenuPage = 0;
 		if (submenuPath.size() <= 1)
 		{
 			showRoot();
@@ -533,6 +647,8 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			return;
 		}
 		activeRootEntry = null;
+		submenuPage = 0;
+		submenuPageCount = 1;
 		submenuPath.clear();
 		destinationsByKey.clear();
 		client.getMenu().setMenuEntries(rootEntries);
@@ -1103,6 +1219,8 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		cancelEntry = null;
 		menuContext = null;
 		activeRootEntry = null;
+		submenuPage = 0;
+		submenuPageCount = 1;
 	}
 
 	private static String stripHint(String option)

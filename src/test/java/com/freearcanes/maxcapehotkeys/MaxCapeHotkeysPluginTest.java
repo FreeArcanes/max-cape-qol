@@ -11,6 +11,7 @@ import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.Point;
+import net.runelite.api.events.BeforeMenuRender;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.api.ItemID;
 import net.runelite.client.RuneLite;
@@ -70,6 +71,7 @@ public class MaxCapeHotkeysPluginTest
 			entry("", "", -1, MenuAction.UNKNOWN, null));
 		when(config.teleportsKey()).thenReturn(new Keybind(KeyEvent.VK_1, 0));
 		when(config.shortcutColor()).thenReturn(new Color(0x66D9EF));
+		when(config.menuTransparency()).thenReturn(0);
 		when(config.useIndividualColors()).thenReturn(false);
 		when(config.spellbookKey()).thenReturn(new Keybind(KeyEvent.VK_2, 0));
 		when(config.featuresKey()).thenReturn(new Keybind(KeyEvent.VK_3, 0));
@@ -87,6 +89,61 @@ public class MaxCapeHotkeysPluginTest
 			invocation.<Runnable>getArgument(0).run();
 			return null;
 		}).when(clientThread).invokeLater(any(Runnable.class));
+	}
+
+	@Test
+	public void longInventorySubmenuIsPaginatedWithoutDisablingHiddenHotkeys()
+	{
+		MenuEntry[] destinations = new MenuEntry[20];
+		for (int index = 0; index < destinations.length; index++)
+		{
+			destinations[index] = entry("Destination " + index, "", -1,
+				MenuAction.CC_OP, null);
+		}
+		Menu submenu = mock(Menu.class);
+		when(submenu.getMenuEntries()).thenReturn(destinations);
+		MenuEntry teleports = entry("Teleports", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, submenu);
+		MenuEntry cancel = entry("Cancel", "", -1, MenuAction.CANCEL, null);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {cancel, teleports});
+
+		plugin.onMenuOpened(opened);
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+
+		ArgumentCaptor<MenuEntry[]> visible = ArgumentCaptor.forClass(MenuEntry[].class);
+		verify(rootMenu, org.mockito.Mockito.atLeastOnce()).setMenuEntries(visible.capture());
+		MenuEntry[] firstPage = visible.getValue();
+		assertTrue(firstPage.length <= 14);
+		assertTrue(java.util.Arrays.stream(firstPage)
+			.anyMatch(entry -> entry.getOption().contains("Next page")));
+
+		plugin.keyPressed(key(KeyEvent.VK_PAGE_DOWN, KeyEvent.CHAR_UNDEFINED));
+		ArgumentCaptor<MenuEntry[]> afterPaging = ArgumentCaptor.forClass(MenuEntry[].class);
+		verify(rootMenu, org.mockito.Mockito.atLeastOnce()).setMenuEntries(afterPaging.capture());
+		MenuEntry[] secondPage = afterPaging.getValue();
+		assertTrue(secondPage.length <= 14);
+		assertTrue(java.util.Arrays.stream(secondPage)
+			.anyMatch(entry -> entry.getOption().contains("Previous page")));
+	}
+
+	@Test
+	public void configuredTransparencyRendersOnlyTheActiveCapeMenuWithAlpha()
+	{
+		when(plugin.config.menuTransparency()).thenReturn(50);
+		Menu submenu = mock(Menu.class);
+		when(submenu.getMenuEntries()).thenReturn(new MenuEntry[0]);
+		MenuEntry teleports = entry("Teleports", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, submenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+		plugin.onMenuOpened(opened);
+
+		BeforeMenuRender render = new BeforeMenuRender();
+		plugin.onBeforeMenuRender(render);
+
+		verify(client).drawOriginalMenu(128);
+		assertTrue(render.isConsumed());
 	}
 
 	@Test

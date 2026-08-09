@@ -7,6 +7,7 @@ import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
 import net.runelite.client.config.Keybind;
+import net.runelite.client.config.Range;
 
 @ConfigGroup(MaxCapeHotkeysConfig.GROUP)
 public interface MaxCapeHotkeysConfig extends Config
@@ -14,8 +15,8 @@ public interface MaxCapeHotkeysConfig extends Config
 	String GROUP = "maxcapehotkeys";
 
 	@ConfigSection(
-		name = "Shortcut colors",
-		description = "Choose one shortcut color or enable colors by action",
+		name = "Menu appearance",
+		description = "Configure Max cape menu transparency and shortcut colors",
 		position = 0
 	)
 	String appearanceSection = "appearance";
@@ -51,11 +52,27 @@ public interface MaxCapeHotkeysConfig extends Config
 	)
 	String sharingSection = "sharing";
 
+	@Range(
+		min = 0,
+		max = 90
+	)
+	@ConfigItem(
+		keyName = "menuTransparency",
+		name = "Menu transparency",
+		description = "Transparency of Max cape menus: 0% is solid and 90% is nearly transparent",
+		position = 0,
+		section = appearanceSection
+	)
+	default int menuTransparency()
+	{
+		return 0;
+	}
+
 	@ConfigItem(
 		keyName = "shortcutColor",
 		name = "Shortcut color",
 		description = "Color used for every shortcut when individual colors are disabled",
-		position = 0,
+		position = 1,
 		section = appearanceSection
 	)
 	default Color shortcutColor()
@@ -67,7 +84,7 @@ public interface MaxCapeHotkeysConfig extends Config
 		keyName = "useIndividualColors",
 		name = "Use individual colors",
 		description = "Use a separate shortcut color for each Max cape action",
-		position = 1,
+		position = 2,
 		section = appearanceSection
 	)
 	default boolean useIndividualColors()
