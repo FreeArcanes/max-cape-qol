@@ -1,9 +1,9 @@
 # Max Cape QOL
 
-Max Cape QOL adds visible, configurable keyboard shortcuts to the existing
-inventory and equipped **Max cape** menus. It makes the cape's teleports,
-spellbooks, and utility features quicker to navigate without automating any
-gameplay.
+Max Cape QOL adds visible, configurable keyboard shortcuts and mouse paging to
+the existing inventory and equipped **Max cape** menus. It makes the cape's
+teleports, spellbooks, and utility features quicker to navigate without
+automating any gameplay.
 
 ## Highlights
 
@@ -14,6 +14,8 @@ gameplay.
 - Native mouse-hover submenus retain their shortcuts.
 - Nested features, including Magic cape spellbook choices, work recursively.
 - Long native-hover and keyboard-opened menus are split into compact pages.
+- Page rows can be clicked, or changed with the scroll wheel, without closing
+  the Max cape menu.
 - Shortcut collisions receive a deterministic visible fallback; the action in
   the currently open submenu takes priority over a same-key category action.
 - Global or per-category shortcut colors and adjustable menu transparency.
@@ -116,9 +118,9 @@ key; while that submenu is open, the nested action takes priority.
 ## Navigation
 
 - Press `0` or `Backspace` to return one menu level.
-- Use `Page Up` and `Page Down` to navigate compact menu pages. The displayed
-  page rows are keyboard hints; selecting any context-menu row closes the
-  native menu as usual.
+- Use `Page Up` and `Page Down`, click the displayed page rows, or scroll the
+  mouse wheel over the active menu to navigate compact pages. All three methods
+  keep the Max cape menu open.
 - A destination's assigned key continues to work when its row is on another
   page.
 - Native hover menus use compact pages rather than rendering the full
@@ -149,10 +151,14 @@ menu style takes priority; Max Cape QOL will not draw a second menu over it.
 Max Cape QOL is intentionally limited to menu navigation:
 
 - One key press maps to one existing Max cape menu action.
+- One page-row click or wheel event moves at most one local menu page and never
+  activates a cape action.
 - It does not queue, repeat, delay, or chain gameplay actions.
 - It does not equip, use, remove, drop, or examine the cape for the player.
 - Those ordinary game entries remain visible but never receive plugin hotkeys.
-- Keys are only captured while a matching base Max cape menu is open.
+- A paging gesture is captured only when it begins on a displayed page row, or
+  while the wheel is over a paginated Max cape menu; unrelated gestures remain
+  untouched.
 - Other max-cape variants are ignored.
 
 This design keeps shortcut behavior equivalent to selecting a single existing

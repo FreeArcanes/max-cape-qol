@@ -3,6 +3,8 @@ package com.freearcanes.maxcapehotkeys;
 import java.awt.Color;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReference;
 import net.runelite.api.Client;
@@ -21,6 +23,7 @@ import net.runelite.client.config.Keybind;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.externalplugins.ExternalPluginManager;
 import net.runelite.client.input.KeyManager;
+import net.runelite.client.input.MouseManager;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
@@ -49,6 +52,7 @@ public class MaxCapeHotkeysPluginTest
 	private ClientThread clientThread;
 	private Menu rootMenu;
 	private ConfigManager configManager;
+	private MouseManager mouseManager;
 
 	@SuppressWarnings("unchecked")
 	public static void main(String[] args) throws Exception
@@ -62,21 +66,21 @@ public class MaxCapeHotkeysPluginTest
 	{
 		plugin = new MaxCapeHotkeysPlugin();
 		client = mock(Client.class);
-		rootMenu = mock(Menu.class);
+		rootMenu = menu();
 		configManager = mock(ConfigManager.class);
 		clientThread = mock(ClientThread.class);
+		mouseManager = mock(MouseManager.class);
 		MaxCapeHotkeysConfig config = mock(MaxCapeHotkeysConfig.class);
 
 		plugin.client = client;
 		plugin.clientThread = clientThread;
 		plugin.keyManager = mock(KeyManager.class);
+		plugin.mouseManager = mouseManager;
 		plugin.config = config;
 		plugin.configManager = configManager;
 
 		when(client.getMenu()).thenReturn(rootMenu);
 		when(client.isMenuOpen()).thenReturn(true);
-		when(rootMenu.createMenuEntry(anyInt())).thenAnswer(ignored ->
-			entry("", "", -1, MenuAction.UNKNOWN, null));
 		when(config.teleportsKey()).thenReturn(new Keybind(KeyEvent.VK_1, 0));
 		when(config.shortcutColor()).thenReturn(new Color(0x66D9EF));
 		when(config.menuTransparency()).thenReturn(0);
@@ -103,6 +107,22 @@ public class MaxCapeHotkeysPluginTest
 			invocation.<Runnable>getArgument(0).run();
 			return null;
 		}).when(clientThread).invokeLater(any(Runnable.class));
+	}
+
+	@Test
+	public void lifecycleRegistersAndUnregistersKeyboardAndMouseInput()
+	{
+		plugin.startUp();
+
+		verify(plugin.keyManager).registerKeyListener(plugin);
+		verify(mouseManager).registerMouseListener(plugin);
+		verify(mouseManager).registerMouseWheelListener(plugin);
+
+		plugin.shutDown();
+
+		verify(plugin.keyManager).unregisterKeyListener(plugin);
+		verify(mouseManager).unregisterMouseListener(plugin);
+		verify(mouseManager).unregisterMouseWheelListener(plugin);
 	}
 
 	@Test
@@ -197,6 +217,333 @@ public class MaxCapeHotkeysPluginTest
 		verify(submenu, org.mockito.Mockito.atLeastOnce()).setMenuEntries(firstPage.capture());
 		assertTrue(containsOption(firstPage.getValue(), "Destination 19"));
 		assertTrue(containsOption(firstPage.getValue(), "Next page"));
+
+		clearInvocations(submenu);
+		KeyEvent boundaryPageUp = key(KeyEvent.VK_PAGE_UP, KeyEvent.CHAR_UNDEFINED);
+		plugin.keyPressed(boundaryPageUp);
+		verify(boundaryPageUp).consume();
+		verify(submenu, never()).setMenuEntries(any(MenuEntry[].class));
+	}
+
+	@Test
+	public void clickingSyntheticPageControlsKeepsMenuOpenAndPagesOnce()
+	{
+		MenuEntry[] destinations = destinations(30);
+		MenuEntry teleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, menu(destinations));
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+		positionMenu(rootMenu, 100, 100, 240, 260);
+		plugin.onMenuOpened(opened);
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+
+		MenuEntry next = findEntry(rootMenu.getMenuEntries(), "Next page");
+		int y = entryY(rootMenu, next);
+		MouseEvent rightPress = mouse(MouseEvent.MOUSE_PRESSED, MouseEvent.BUTTON3, 110, y);
+		plugin.mousePressed(rightPress);
+		verify(rightPress, never()).consume();
+
+		MouseEvent press = mouse(MouseEvent.MOUSE_PRESSED, MouseEvent.BUTTON1, 110, y);
+		plugin.mousePressed(press);
+		verify(press).consume();
+		assertTrue(containsOption(rootMenu.getMenuEntries(), "Destination 17"));
+		assertFalse(containsOption(rootMenu.getMenuEntries(), "Destination 0"));
+
+		MouseEvent release = mouse(MouseEvent.MOUSE_RELEASED, MouseEvent.BUTTON1, 110, y);
+		MouseEvent click = mouse(MouseEvent.MOUSE_CLICKED, MouseEvent.BUTTON1, 110, y);
+		plugin.mouseReleased(release);
+		plugin.mouseClicked(click);
+		verify(release).consume();
+		verify(click).consume();
+		assertFalse("Release/click must not page a second time",
+			containsOption(rootMenu.getMenuEntries(), "Destination 0"));
+
+		KeyEvent pageDown = key(KeyEvent.VK_PAGE_DOWN, KeyEvent.CHAR_UNDEFINED);
+		plugin.keyPressed(pageDown);
+		verify(pageDown).consume();
+		assertTrue("The same menu session should remain active",
+			containsOption(rootMenu.getMenuEntries(), "Destination 0"));
+		verify(client, never()).menuAction(anyInt(), anyInt(), any(MenuAction.class),
+			anyInt(), anyInt(), anyString(), anyString());
+	}
+
+	@Test
+	public void pageClickSequenceIsConsumedBeforeDelayedClientThreadPaging()
+	{
+		MenuEntry teleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, menu(destinations(20)));
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+		positionMenu(rootMenu, 100, 100, 240, 260);
+		plugin.onMenuOpened(opened);
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+		MenuEntry next = findEntry(rootMenu.getMenuEntries(), "Next page");
+		int y = entryY(rootMenu, next);
+		AtomicReference<Runnable> queued = new AtomicReference<>();
+		doAnswer(invocation ->
+		{
+			queued.set(invocation.getArgument(0));
+			return null;
+		}).when(clientThread).invokeLater(any(Runnable.class));
+
+		MouseEvent press = mouse(MouseEvent.MOUSE_PRESSED, MouseEvent.BUTTON1, 110, y);
+		MouseEvent release = mouse(MouseEvent.MOUSE_RELEASED, MouseEvent.BUTTON1, 110, y);
+		MouseEvent click = mouse(MouseEvent.MOUSE_CLICKED, MouseEvent.BUTTON1, 110, y);
+		plugin.mousePressed(press);
+		plugin.mouseReleased(release);
+		plugin.mouseClicked(click);
+
+		verify(press).consume();
+		verify(release).consume();
+		verify(click).consume();
+		assertTrue(queued.get() != null);
+		assertFalse(containsOption(rootMenu.getMenuEntries(), "Destination 0"));
+
+		queued.get().run();
+
+		assertTrue(containsOption(rootMenu.getMenuEntries(), "Destination 0"));
+	}
+
+	@Test
+	public void clickingNativePageControlsKeepsMenuOpenAndPagesOnce()
+	{
+		Menu submenu = menu(destinations(30));
+		positionMenu(submenu, 350, 100, 240, 260);
+		MenuEntry teleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, submenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+		plugin.onMenuOpened(opened);
+
+		MenuEntry next = findEntry(submenu.getMenuEntries(), "Next page");
+		int y = entryY(submenu, next);
+		MouseEvent press = mouse(MouseEvent.MOUSE_PRESSED, MouseEvent.BUTTON1, 360, y);
+		plugin.mousePressed(press);
+		verify(press).consume();
+		assertTrue(containsOption(submenu.getMenuEntries(), "Destination 17"));
+		assertFalse(containsOption(submenu.getMenuEntries(), "Destination 0"));
+
+		MouseEvent release = mouse(MouseEvent.MOUSE_RELEASED, MouseEvent.BUTTON1, 360, y);
+		MouseEvent click = mouse(MouseEvent.MOUSE_CLICKED, MouseEvent.BUTTON1, 360, y);
+		plugin.mouseReleased(release);
+		plugin.mouseClicked(click);
+		verify(release).consume();
+		verify(click).consume();
+		assertFalse(containsOption(submenu.getMenuEntries(), "Destination 0"));
+
+		when(client.getMouseCanvasPosition()).thenReturn(new Point(360, y));
+		plugin.keyPressed(key(KeyEvent.VK_PAGE_DOWN, KeyEvent.CHAR_UNDEFINED));
+		assertTrue(containsOption(submenu.getMenuEntries(), "Destination 0"));
+		verify(client, never()).menuAction(anyInt(), anyInt(), any(MenuAction.class),
+			anyInt(), anyInt(), anyString(), anyString());
+	}
+
+	@Test
+	public void overlappingHiddenSubmenuGeometryPagesOnlyTrackedVisibleMenu()
+	{
+		Menu teleportsMenu = menu(destinations(20));
+		Menu featuresMenu = menu(destinations(20));
+		positionMenu(teleportsMenu, 350, 100, 240, 260);
+		positionMenu(featuresMenu, 350, 100, 240, 260);
+		MenuEntry teleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, teleportsMenu);
+		MenuEntry features = entry("Features", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, featuresMenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {features, teleports});
+		positionMenu(rootMenu, 100, 100, 220, 100);
+		plugin.onMenuOpened(opened);
+
+		plugin.mouseMoved(mouse(MouseEvent.MOUSE_MOVED, MouseEvent.NOBUTTON,
+			110, entryY(rootMenu, teleports)));
+		MenuEntry teleportNext = findEntry(teleportsMenu.getMenuEntries(), "Next page");
+		int sharedY = entryY(teleportsMenu, teleportNext);
+		plugin.mouseMoved(mouse(MouseEvent.MOUSE_MOVED, MouseEvent.NOBUTTON, 335, sharedY));
+		plugin.mouseMoved(mouse(MouseEvent.MOUSE_MOVED, MouseEvent.NOBUTTON, 360, sharedY));
+		MouseEvent press = mouse(MouseEvent.MOUSE_PRESSED, MouseEvent.BUTTON1, 360, sharedY);
+		plugin.mousePressed(press);
+		plugin.mouseReleased(mouse(MouseEvent.MOUSE_RELEASED, MouseEvent.BUTTON1, 360, sharedY));
+		plugin.mouseClicked(mouse(MouseEvent.MOUSE_CLICKED, MouseEvent.BUTTON1, 360, sharedY));
+
+		verify(press).consume();
+		assertTrue(containsOption(teleportsMenu.getMenuEntries(), "Destination 0"));
+		assertFalse(containsOption(featuresMenu.getMenuEntries(), "Destination 0"));
+
+		plugin.mouseMoved(mouse(MouseEvent.MOUSE_MOVED, MouseEvent.NOBUTTON,
+			110, entryY(rootMenu, features)));
+		MenuEntry featureNext = findEntry(featuresMenu.getMenuEntries(), "Next page");
+		sharedY = entryY(featuresMenu, featureNext);
+		plugin.mouseMoved(mouse(MouseEvent.MOUSE_MOVED, MouseEvent.NOBUTTON, 360, sharedY));
+		MouseWheelEvent wheel = wheel(1, 360, sharedY);
+		plugin.mouseWheelMoved(wheel);
+
+		verify(wheel).consume();
+		assertTrue(containsOption(featuresMenu.getMenuEntries(), "Destination 0"));
+	}
+
+	@Test
+	public void rootCategoryClickCannotBeMistakenForAlignedSubmenuPageControl()
+	{
+		Menu submenu = menu(destinations(20));
+		MenuEntry teleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, submenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+		positionMenu(rootMenu, 100, 100, 220, 100);
+		positionMenu(submenu, 350, 100, 240, 260);
+		plugin.onMenuOpened(opened);
+
+		int rootEntryY = entryY(rootMenu, teleports);
+		MenuEntry next = findEntry(submenu.getMenuEntries(), "Next page");
+		int pageRowOffset = entryY(submenu, next) - submenu.getMenuY();
+		positionMenu(submenu, 350, rootEntryY - pageRowOffset, 240, 260);
+		MouseEvent press = mouse(MouseEvent.MOUSE_PRESSED, MouseEvent.BUTTON1,
+			110, rootEntryY);
+
+		plugin.mousePressed(press);
+
+		verify(press, never()).consume();
+		assertFalse(containsOption(submenu.getMenuEntries(), "Destination 0"));
+	}
+
+	@Test
+	public void pagePressResolvedInOldSessionCannotPageNewSession()
+	{
+		MenuEntry oldTeleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, menu(destinations(20)));
+		MenuOpened oldOpened = new MenuOpened();
+		oldOpened.setMenuEntries(new MenuEntry[] {oldTeleports});
+		positionMenu(rootMenu, 100, 100, 240, 260);
+		plugin.onMenuOpened(oldOpened);
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+		MenuEntry next = findEntry(rootMenu.getMenuEntries(), "Next page");
+		int y = entryY(rootMenu, next);
+		MenuEntry newTeleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, menu(destinations(30)));
+		MenuOpened newOpened = new MenuOpened();
+		newOpened.setMenuEntries(new MenuEntry[] {newTeleports});
+		MouseEvent press = mouse(MouseEvent.MOUSE_PRESSED, MouseEvent.BUTTON1, 110, y);
+		doAnswer(invocation ->
+		{
+			plugin.onMenuOpened(newOpened);
+			plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+			return null;
+		}).when(press).consume();
+
+		plugin.mousePressed(press);
+
+		verify(press).consume();
+		assertTrue("The replacement session should remain on its first page",
+			containsOption(rootMenu.getMenuEntries(), "Destination 29"));
+		assertFalse(containsOption(rootMenu.getMenuEntries(), "Destination 17"));
+	}
+
+	@Test
+	public void mouseWheelPagesSyntheticMenuAndConsumesBoundaries()
+	{
+		MenuEntry teleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, menu(destinations(30)));
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+		positionMenu(rootMenu, 100, 100, 240, 260);
+		plugin.onMenuOpened(opened);
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+
+		MouseWheelEvent boundaryUp = wheel(-1, 110, 130);
+		plugin.mouseWheelMoved(boundaryUp);
+		verify(boundaryUp).consume();
+		assertTrue(containsOption(rootMenu.getMenuEntries(), "Destination 29"));
+
+		MouseWheelEvent down = wheel(3, 110, 130);
+		plugin.mouseWheelMoved(down);
+		verify(down).consume();
+		assertTrue("Any positive rotation moves exactly one page",
+			containsOption(rootMenu.getMenuEntries(), "Destination 17"));
+		assertFalse(containsOption(rootMenu.getMenuEntries(), "Destination 0"));
+
+		MouseWheelEvent up = wheel(-3, 110, 130);
+		plugin.mouseWheelMoved(up);
+		verify(up).consume();
+		assertTrue(containsOption(rootMenu.getMenuEntries(), "Destination 29"));
+
+		MouseWheelEvent outside = wheel(1, 20, 20);
+		plugin.mouseWheelMoved(outside);
+		verify(outside, never()).consume();
+	}
+
+	@Test
+	public void mouseWheelPagesNativeMenuAndConsumesBoundaries()
+	{
+		Menu submenu = menu(destinations(20));
+		positionMenu(submenu, 350, 100, 240, 260);
+		MenuEntry teleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, submenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+		plugin.onMenuOpened(opened);
+
+		MouseWheelEvent down = wheel(1, 360, 130);
+		plugin.mouseWheelMoved(down);
+		verify(down).consume();
+		assertTrue(containsOption(submenu.getMenuEntries(), "Destination 0"));
+
+		clearInvocations(submenu);
+		MouseWheelEvent boundaryDown = wheel(1, 360, 130);
+		plugin.mouseWheelMoved(boundaryDown);
+		verify(boundaryDown).consume();
+		verify(submenu, never()).setMenuEntries(any(MenuEntry[].class));
+
+		MouseWheelEvent up = wheel(-1, 360, 130);
+		plugin.mouseWheelMoved(up);
+		verify(up).consume();
+		assertTrue(containsOption(submenu.getMenuEntries(), "Destination 19"));
+	}
+
+	@Test
+	public void mouseWheelDoesNotCaptureAnUnpaginatedCapeMenu()
+	{
+		Menu submenu = menu(entry("Hunter Guild", "", -1, MenuAction.CC_OP, null));
+		positionMenu(submenu, 350, 100, 240, 80);
+		MenuEntry teleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, submenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+		plugin.onMenuOpened(opened);
+
+		MouseWheelEvent wheel = wheel(1, 360, 130);
+		plugin.mouseWheelMoved(wheel);
+
+		verify(wheel, never()).consume();
+		verify(submenu, never()).setMenuEntries(any(MenuEntry[].class));
+	}
+
+	@Test
+	public void interceptedPageClickConsumesReleaseAfterSessionCleanup()
+	{
+		MenuEntry teleports = entry("Teleports", "Max cape", SKILLCAPE_MAX,
+			MenuAction.CC_OP, menu(destinations(20)));
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+		positionMenu(rootMenu, 100, 100, 240, 260);
+		plugin.onMenuOpened(opened);
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+		MenuEntry next = findEntry(rootMenu.getMenuEntries(), "Next page");
+		int y = entryY(rootMenu, next);
+		plugin.mousePressed(mouse(MouseEvent.MOUSE_PRESSED, MouseEvent.BUTTON1, 110, y));
+
+		MenuOpened unrelated = new MenuOpened();
+		unrelated.setMenuEntries(new MenuEntry[] {
+			entry("Walk here", "", -1, MenuAction.WALK, null)
+		});
+		plugin.onMenuOpened(unrelated);
+		MouseEvent release = mouse(MouseEvent.MOUSE_RELEASED, MouseEvent.BUTTON1, 110, y);
+		MouseEvent click = mouse(MouseEvent.MOUSE_CLICKED, MouseEvent.BUTTON1, 110, y);
+
+		plugin.mouseReleased(release);
+		plugin.mouseClicked(click);
+
+		verify(release).consume();
+		verify(click).consume();
 	}
 
 	@Test
@@ -875,10 +1222,75 @@ public class MaxCapeHotkeysPluginTest
 		return event;
 	}
 
+	private MouseEvent mouse(int id, int button, int x, int y)
+	{
+		MouseEvent event = mock(MouseEvent.class);
+		when(event.getID()).thenReturn(id);
+		when(event.getButton()).thenReturn(button);
+		when(event.getX()).thenReturn(x);
+		when(event.getY()).thenReturn(y);
+		return event;
+	}
+
+	private MouseWheelEvent wheel(int rotation, int x, int y)
+	{
+		MouseWheelEvent event = mock(MouseWheelEvent.class);
+		when(event.getWheelRotation()).thenReturn(rotation);
+		when(event.getX()).thenReturn(x);
+		when(event.getY()).thenReturn(y);
+		return event;
+	}
+
+	private static MenuEntry[] destinations(int count)
+	{
+		MenuEntry[] entries = new MenuEntry[count];
+		for (int index = 0; index < count; index++)
+		{
+			entries[index] = entry("Destination " + index, "", -1,
+				MenuAction.CC_OP, null);
+		}
+		return entries;
+	}
+
+	private static void positionMenu(Menu menu, int x, int y, int width, int height)
+	{
+		when(menu.getMenuX()).thenReturn(x);
+		when(menu.getMenuY()).thenReturn(y);
+		when(menu.getMenuWidth()).thenReturn(width);
+		when(menu.getMenuHeight()).thenReturn(height);
+	}
+
+	private static MenuEntry findEntry(MenuEntry[] entries, String text)
+	{
+		return Arrays.stream(entries)
+			.filter(entry -> entry != null && entry.getOption().contains(text))
+			.findFirst()
+			.orElseThrow(AssertionError::new);
+	}
+
+	private static int entryY(Menu menu, MenuEntry target)
+	{
+		MenuEntry[] entries = menu.getMenuEntries();
+		for (int index = 0; index < entries.length; index++)
+		{
+			if (entries[index] == target)
+			{
+				return menu.getMenuY() + 19 + (entries.length - 1 - index) * 15 + 1;
+			}
+		}
+		throw new AssertionError("Menu entry was not found in its menu");
+	}
+
 	private static Menu menu(MenuEntry... entries)
 	{
 		Menu menu = mock(Menu.class);
-		when(menu.getMenuEntries()).thenReturn(entries);
+		AtomicReference<MenuEntry[]> currentEntries = new AtomicReference<>(entries);
+		when(menu.getMenuEntries()).thenAnswer(ignored -> currentEntries.get());
+		doAnswer(invocation ->
+		{
+			currentEntries.set(invocation.getArgument(0));
+			return null;
+		}).when(menu).setMenuEntries(any(MenuEntry[].class));
 		when(menu.createMenuEntry(anyInt())).thenAnswer(ignored ->
 			entry("", "", -1, MenuAction.UNKNOWN, null));
 		return menu;

@@ -4,9 +4,12 @@ import com.google.inject.Provides;
 import java.awt.Color;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -36,6 +39,9 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.input.KeyListener;
 import net.runelite.client.input.KeyManager;
+import net.runelite.client.input.MouseListener;
+import net.runelite.client.input.MouseManager;
+import net.runelite.client.input.MouseWheelListener;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 
@@ -45,10 +51,11 @@ import static net.runelite.api.gameval.ItemID.SKILLCAPE_MAX_WORN;
 
 @PluginDescriptor(
 	name = "Max Cape QOL",
-	description = "Navigate inventory and equipped Max cape menus with keyboard shortcuts",
-	tags = {"max", "cape", "teleport", "spellbook", "hotkey", "keyboard", "menu"}
+	description = "Navigate inventory and equipped Max cape menus with shortcuts and paging",
+	tags = {"max", "cape", "teleport", "spellbook", "hotkey", "keyboard", "mouse", "menu"}
 )
-public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
+public class MaxCapeHotkeysPlugin extends Plugin
+	implements KeyListener, MouseListener, MouseWheelListener
 {
 	private static final Color DEFAULT_HINT_COLOR = new Color(0x66D9EF);
 	private static final int MAX_SYNTHETIC_MENU_ROWS = 14;
@@ -71,6 +78,9 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	KeyManager keyManager;
 
 	@Inject
+	MouseManager mouseManager;
+
+	@Inject
 	MaxCapeHotkeysConfig config;
 
 	@Inject
@@ -82,26 +92,39 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private final Map<Keybind, DestinationAction> destinationsByKey = new LinkedHashMap<>();
 	private final Map<Menu, Map<Keybind, DestinationAction>> nativeBindingsByMenu = new IdentityHashMap<>();
 	private final Map<Menu, Map<MenuEntry, Keybind>> shortcutBindingsByMenu = new IdentityHashMap<>();
-	private final Map<Menu, NativeMenuState> nativeMenuStates = new IdentityHashMap<>();
+	private final Map<Menu, NativeMenuState> nativeMenuStates =
+		Collections.synchronizedMap(new IdentityHashMap<>());
+	private final Map<MenuEntry, PageNavigation> pageNavigations =
+		Collections.synchronizedMap(new IdentityHashMap<>());
+	private final List<MenuEntry> syntheticPageIndicators = new ArrayList<>();
+	private final List<Menu> hoveredMenuPath = new ArrayList<>();
 	private final Deque<MenuEntry> submenuPath = new ArrayDeque<>();
-	private MenuEntry[] rootEntries;
+	private volatile MenuEntry[] rootEntries;
 	private MenuEntry cancelEntry;
-	private MenuEntry activeRootEntry;
-	private int submenuPage;
-	private int submenuPageCount = 1;
-	private long menuSession;
-	private boolean suppressNextTyped;
+	private volatile MenuEntry activeRootEntry;
+	private volatile int submenuPage;
+	private volatile int submenuPageCount = 1;
+	private volatile long menuSession;
+	private volatile boolean suppressNextTyped;
+	private volatile boolean suppressPageControlRelease;
+	private volatile boolean suppressPageControlClick;
 
 	@Override
 	protected void startUp()
 	{
+		suppressPageControlRelease = false;
+		suppressPageControlClick = false;
 		keyManager.registerKeyListener(this);
+		mouseManager.registerMouseListener(this);
+		mouseManager.registerMouseWheelListener(this);
 	}
 
 	@Override
 	protected void shutDown()
 	{
 		keyManager.unregisterKeyListener(this);
+		mouseManager.unregisterMouseListener(this);
+		mouseManager.unregisterMouseWheelListener(this);
 		clientThread.invokeLater((Runnable) this::clearSession);
 	}
 
@@ -226,45 +249,58 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	@Override
 	public void keyPressed(KeyEvent event)
 	{
+		long expectedSession = menuSession;
 		if (rootEntries == null)
 		{
 			return;
 		}
 		if (!client.isMenuOpen())
 		{
-			invokeForCurrentSession(this::clearSession);
+			invokeForSession(expectedSession, this::clearSession);
 			return;
 		}
 
 		if (event.getModifiersEx() == 0 && event.getKeyCode() == KeyEvent.VK_PAGE_UP)
 		{
-			if (activeRootEntry != null && submenuPage > 0)
+			if (activeRootEntry != null && submenuPageCount > 1)
 			{
 				event.consume();
-				invokeForCurrentSession(() -> changePage(-1));
+				if (submenuPage > 0)
+				{
+					invokeForSession(expectedSession, () -> changePage(-1));
+				}
 				return;
 			}
 			NativeMenuState state = hoveredNativeMenuState();
-			if (state != null && state.page > 0)
+			if (state != null && state.pageCount > 1)
 			{
 				event.consume();
-				invokeForCurrentSession(() -> changeNativePage(state, -1));
+				if (state.page > 0)
+				{
+					invokeForSession(expectedSession, () -> changeNativePage(state, -1));
+				}
 				return;
 			}
 		}
 		if (event.getModifiersEx() == 0 && event.getKeyCode() == KeyEvent.VK_PAGE_DOWN)
 		{
-			if (activeRootEntry != null && submenuPage + 1 < submenuPageCount)
+			if (activeRootEntry != null && submenuPageCount > 1)
 			{
 				event.consume();
-				invokeForCurrentSession(() -> changePage(1));
+				if (submenuPage + 1 < submenuPageCount)
+				{
+					invokeForSession(expectedSession, () -> changePage(1));
+				}
 				return;
 			}
 			NativeMenuState state = hoveredNativeMenuState();
-			if (state != null && state.page + 1 < state.pageCount)
+			if (state != null && state.pageCount > 1)
 			{
 				event.consume();
-				invokeForCurrentSession(() -> changeNativePage(state, 1));
+				if (state.page + 1 < state.pageCount)
+				{
+					invokeForSession(expectedSession, () -> changeNativePage(state, 1));
+				}
 				return;
 			}
 		}
@@ -276,7 +312,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		{
 			event.consume();
 			suppressNextTyped = true;
-			invokeForCurrentSession(this::goBack);
+			invokeForSession(expectedSession, this::goBack);
 			return;
 		}
 
@@ -289,11 +325,12 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			suppressNextTyped = true;
 			if (action.entry.getSubMenu() != null)
 			{
-				invokeForCurrentSession(() -> openDestinationSubmenu(action));
+				invokeForSession(expectedSession, () -> openDestinationSubmenu(action));
 			}
 			else
 			{
-				invokeForCurrentSession(() -> activate(action.entry, action.originalOption));
+				invokeForSession(expectedSession,
+					() -> activate(action.entry, action.originalOption));
 			}
 			return;
 		}
@@ -305,11 +342,12 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			suppressNextTyped = true;
 			if (rootEntry.getSubMenu() != null)
 			{
-				invokeForCurrentSession(() -> openRootSubmenu(rootEntry));
+				invokeForSession(expectedSession, () -> openRootSubmenu(rootEntry));
 			}
 			else
 			{
-				invokeForCurrentSession(() -> activate(rootEntry, baseOption(rootEntry)));
+				invokeForSession(expectedSession,
+					() -> activate(rootEntry, baseOption(rootEntry)));
 			}
 		}
 	}
@@ -332,9 +370,178 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 	}
 
-	private void invokeForCurrentSession(Runnable action)
+	@Override
+	public MouseEvent mousePressed(MouseEvent event)
 	{
 		long expectedSession = menuSession;
+		// A new press cannot belong to an older page-control click sequence.
+		suppressPageControlRelease = false;
+		suppressPageControlClick = false;
+		if (event.getButton() != MouseEvent.BUTTON1)
+		{
+			return event;
+		}
+
+		PageNavigation navigation = pageNavigationAt(mousePoint(event));
+		if (navigation == null)
+		{
+			return event;
+		}
+
+		event.consume();
+		suppressPageControlRelease = true;
+		suppressPageControlClick = true;
+		invokeForSession(expectedSession, () -> performPageNavigation(navigation));
+		return event;
+	}
+
+	@Override
+	public MouseEvent mouseReleased(MouseEvent event)
+	{
+		if (suppressPageControlRelease && event.getButton() == MouseEvent.BUTTON1)
+		{
+			event.consume();
+			suppressPageControlRelease = false;
+		}
+		return event;
+	}
+
+	@Override
+	public MouseEvent mouseClicked(MouseEvent event)
+	{
+		if (suppressPageControlClick && event.getButton() == MouseEvent.BUTTON1)
+		{
+			event.consume();
+			suppressPageControlClick = false;
+		}
+		return event;
+	}
+
+	@Override
+	public MouseWheelEvent mouseWheelMoved(MouseWheelEvent event)
+	{
+		long expectedSession = menuSession;
+		int rotation = event.getWheelRotation();
+		if (rotation == 0)
+		{
+			return event;
+		}
+
+		PageNavigation navigation = wheelNavigationAt(
+			mousePoint(event), rotation > 0 ? 1 : -1);
+		if (navigation == null)
+		{
+			return event;
+		}
+
+		event.consume();
+		if (navigation.amount != 0)
+		{
+			invokeForSession(expectedSession, () -> performPageNavigation(navigation));
+		}
+		return event;
+	}
+
+	@Override
+	public MouseEvent mouseEntered(MouseEvent event)
+	{
+		if (rootEntries != null && client.isMenuOpen())
+		{
+			updateHoveredMenuPath(mousePoint(event));
+		}
+		return event;
+	}
+
+	@Override
+	public MouseEvent mouseExited(MouseEvent event)
+	{
+		clearHoveredMenuPath();
+		return event;
+	}
+
+	@Override
+	public MouseEvent mouseDragged(MouseEvent event)
+	{
+		if (rootEntries != null && client.isMenuOpen())
+		{
+			updateHoveredMenuPath(mousePoint(event));
+		}
+		return event;
+	}
+
+	@Override
+	public MouseEvent mouseMoved(MouseEvent event)
+	{
+		if (rootEntries != null && client.isMenuOpen())
+		{
+			updateHoveredMenuPath(mousePoint(event));
+		}
+		else
+		{
+			clearHoveredMenuPath();
+		}
+		return event;
+	}
+
+	private static Point mousePoint(MouseEvent event)
+	{
+		return new Point(event.getX(), event.getY());
+	}
+
+	private PageNavigation pageNavigationAt(Point mouse)
+	{
+		if (rootEntries == null || !client.isMenuOpen())
+		{
+			return null;
+		}
+		Menu hoveredMenu = hoveredMenuAt(mouse);
+		MenuEntry hoveredEntry = hoveredEntryAt(hoveredMenu, mouse);
+		return pageNavigations.get(hoveredEntry);
+	}
+
+	private PageNavigation wheelNavigationAt(Point mouse, int amount)
+	{
+		if (rootEntries == null || !client.isMenuOpen())
+		{
+			return null;
+		}
+		if (activeRootEntry != null)
+		{
+			if (!contains(client.getMenu(), mouse) || submenuPageCount <= 1)
+			{
+				return null;
+			}
+			boolean canMove = amount < 0
+				? submenuPage > 0
+				: submenuPage + 1 < submenuPageCount;
+			return new PageNavigation(null, canMove ? amount : 0);
+		}
+
+		NativeMenuState state = hoveredNativeMenuState(mouse);
+		if (state == null || state.pageCount <= 1)
+		{
+			return null;
+		}
+		boolean canMove = amount < 0
+			? state.page > 0
+			: state.page + 1 < state.pageCount;
+		return new PageNavigation(state, canMove ? amount : 0);
+	}
+
+	private void performPageNavigation(PageNavigation navigation)
+	{
+		if (navigation.nativeState == null)
+		{
+			changePage(navigation.amount);
+		}
+		else
+		{
+			changeNativePage(navigation.nativeState, navigation.amount);
+		}
+	}
+
+	private void invokeForSession(long expectedSession, Runnable action)
+	{
 		clientThread.invokeLater(() ->
 		{
 			if (expectedSession == menuSession)
@@ -394,6 +601,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			clearSession();
 			return;
 		}
+		clearSyntheticPageIndicators();
 
 		MenuEntry submenuEntry = submenuPath.peekLast();
 		Menu submenu = submenuEntry == null ? null : submenuEntry.getSubMenu();
@@ -445,11 +653,11 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		}
 		if (submenuPage > 0)
 		{
-			visibleEntries.add(pageNavigationEntry(client.getMenu(), PREVIOUS_PAGE));
+			addSyntheticPageIndicator(visibleEntries, PREVIOUS_PAGE, -1);
 		}
 		if (submenuPage + 1 < submenuPageCount)
 		{
-			visibleEntries.add(pageNavigationEntry(client.getMenu(), NEXT_PAGE));
+			addSyntheticPageIndicator(visibleEntries, NEXT_PAGE, 1);
 		}
 		for (MenuEntry source : sourceEntries.subList(fromIndex, toIndex))
 		{
@@ -490,6 +698,26 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		entry.setTarget("");
 		entry.setType(MenuAction.RUNELITE);
 		return entry;
+	}
+
+	private void addSyntheticPageIndicator(
+		List<MenuEntry> visibleEntries,
+		String option,
+		int amount)
+	{
+		MenuEntry indicator = pageNavigationEntry(client.getMenu(), option);
+		syntheticPageIndicators.add(indicator);
+		pageNavigations.put(indicator, new PageNavigation(null, amount));
+		visibleEntries.add(indicator);
+	}
+
+	private void clearSyntheticPageIndicators()
+	{
+		for (MenuEntry indicator : syntheticPageIndicators)
+		{
+			pageNavigations.remove(indicator);
+		}
+		syntheticPageIndicators.clear();
 	}
 
 	private void changePage(int amount)
@@ -646,17 +874,23 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	private void showNativePage(NativeMenuState state)
 	{
+		for (MenuEntry indicator : state.pageIndicators)
+		{
+			pageNavigations.remove(indicator);
+		}
+		state.pageIndicators.clear();
+
 		int toIndex = Math.max(0,
 			state.sourceEntries.size() - state.page * state.pageCapacity);
 		int fromIndex = Math.max(0, toIndex - state.pageCapacity);
 		List<MenuEntry> visible = new ArrayList<>(state.cancelEntries);
 		if (state.page > 0)
 		{
-			addNativePageIndicator(state, visible, PREVIOUS_PAGE);
+			addNativePageIndicator(state, visible, PREVIOUS_PAGE, -1);
 		}
 		if (state.page + 1 < state.pageCount)
 		{
-			addNativePageIndicator(state, visible, NEXT_PAGE);
+			addNativePageIndicator(state, visible, NEXT_PAGE, 1);
 		}
 		visible.addAll(state.sourceEntries.subList(fromIndex, toIndex));
 		state.menu.setMenuEntries(visible.toArray(new MenuEntry[0]));
@@ -665,9 +899,13 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private void addNativePageIndicator(
 		NativeMenuState state,
 		List<MenuEntry> visible,
-		String option)
+		String option,
+		int amount)
 	{
-		visible.add(pageNavigationEntry(state.menu, option));
+		MenuEntry indicator = pageNavigationEntry(state.menu, option);
+		state.pageIndicators.add(indicator);
+		pageNavigations.put(indicator, new PageNavigation(state, amount));
+		visible.add(indicator);
 	}
 
 	private void changeNativePage(NativeMenuState state, int amount)
@@ -726,6 +964,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		activeRootEntry = null;
 		submenuPage = 0;
 		submenuPageCount = 1;
+		clearSyntheticPageIndicators();
 		submenuPath.clear();
 		destinationsByKey.clear();
 		client.getMenu().setMenuEntries(rootEntries);
@@ -796,13 +1035,22 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 
 	private NativeMenuState hoveredNativeMenuState()
 	{
-		return nativeMenuStates.get(hoveredActionMenu());
+		return hoveredNativeMenuState(client.getMouseCanvasPosition());
+	}
+
+	private NativeMenuState hoveredNativeMenuState(Point mouse)
+	{
+		return nativeMenuStates.get(hoveredActionMenu(mouse));
 	}
 
 	private Menu hoveredActionMenu()
 	{
-		Point mouse = client.getMouseCanvasPosition();
-		Menu hoveredMenu = deepestMenuAt(client.getMenu(), mouse);
+		return hoveredActionMenu(client.getMouseCanvasPosition());
+	}
+
+	private Menu hoveredActionMenu(Point mouse)
+	{
+		Menu hoveredMenu = hoveredMenuAt(mouse);
 		if (hoveredMenu == null)
 		{
 			return null;
@@ -814,36 +1062,126 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			: hoveredMenu;
 	}
 
-	private static Menu deepestMenuAt(Menu menu, Point mouse)
+	private Menu hoveredMenuAt(Point mouse)
 	{
-		if (menu == null || mouse == null)
+		Menu rootMenu = client.getMenu();
+		if (rootMenu == null || mouse == null)
 		{
 			return null;
 		}
-		MenuEntry[] entries = menu.getMenuEntries();
+		updateHoveredMenuPath(mouse);
+		if (contains(rootMenu, mouse))
+		{
+			return rootMenu;
+		}
+
+		synchronized (hoveredMenuPath)
+		{
+			for (int index = hoveredMenuPath.size() - 1; index >= 0; index--)
+			{
+				Menu menu = hoveredMenuPath.get(index);
+				if (contains(menu, mouse))
+				{
+					return menu;
+				}
+			}
+		}
+		return null;
+	}
+
+	private void updateHoveredMenuPath(Point mouse)
+	{
+		Menu rootMenu = client.getMenu();
+		if (rootMenu == null || mouse == null)
+		{
+			clearHoveredMenuPath();
+			return;
+		}
+		if (contains(rootMenu, mouse))
+		{
+			MenuEntry rootEntry = hoveredEntryAt(rootMenu, mouse);
+			Menu submenu = rootEntry == null ? null : rootEntry.getSubMenu();
+			synchronized (hoveredMenuPath)
+			{
+				hoveredMenuPath.clear();
+				if (submenu != null)
+				{
+					hoveredMenuPath.add(submenu);
+				}
+			}
+			return;
+		}
+
+		synchronized (hoveredMenuPath)
+		{
+			int activeIndex = -1;
+			for (int index = hoveredMenuPath.size() - 1; index >= 0; index--)
+			{
+				if (contains(hoveredMenuPath.get(index), mouse))
+				{
+					activeIndex = index;
+					break;
+				}
+			}
+			if (activeIndex < 0)
+			{
+				Menu uniqueSubmenu = uniqueRootSubmenuAt(rootMenu, mouse);
+				if (uniqueSubmenu == null)
+				{
+					// Keep the last native submenu path while crossing the edge
+					// between adjacent menus. Hit-testing still requires the
+					// pointer to be inside that path before consuming input.
+					return;
+				}
+				hoveredMenuPath.clear();
+				hoveredMenuPath.add(uniqueSubmenu);
+				activeIndex = 0;
+			}
+
+			while (hoveredMenuPath.size() > activeIndex + 1)
+			{
+				hoveredMenuPath.remove(hoveredMenuPath.size() - 1);
+			}
+			Menu activeMenu = hoveredMenuPath.get(activeIndex);
+			MenuEntry hoveredEntry = hoveredEntryAt(activeMenu, mouse);
+			Menu child = hoveredEntry == null ? null : hoveredEntry.getSubMenu();
+			if (child != null)
+			{
+				hoveredMenuPath.add(child);
+			}
+		}
+	}
+
+	private static Menu uniqueRootSubmenuAt(Menu rootMenu, Point mouse)
+	{
+		MenuEntry[] entries = rootMenu.getMenuEntries();
 		if (entries == null)
 		{
 			return null;
 		}
-		Menu deepest = null;
+		Menu candidate = null;
 		for (MenuEntry entry : entries)
 		{
 			Menu submenu = entry.getSubMenu();
-			if (submenu == null)
+			if (!contains(submenu, mouse))
 			{
 				continue;
 			}
-			Menu nested = deepestMenuAt(submenu, mouse);
-			if (nested != null)
+			if (candidate != null && candidate != submenu)
 			{
-				deepest = nested;
+				return null;
 			}
+			candidate = submenu;
 		}
-		if (deepest != null)
+		return candidate;
+	}
+
+	private void clearHoveredMenuPath()
+	{
+		synchronized (hoveredMenuPath)
 		{
-			return deepest;
+			hoveredMenuPath.clear();
 		}
-		return contains(menu, mouse) ? menu : null;
 	}
 
 	private static boolean contains(Menu menu, Point point)
@@ -1279,9 +1617,13 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private void clearSession(boolean resetTypedSuppression)
 	{
 		menuSession++;
-		for (NativeMenuState state : nativeMenuStates.values())
+		synchronized (nativeMenuStates)
 		{
-			state.menu.setMenuEntries(state.originalEntries);
+			for (NativeMenuState state : nativeMenuStates.values())
+			{
+				state.menu.setMenuEntries(state.originalEntries);
+			}
+			nativeMenuStates.clear();
 		}
 		for (Map.Entry<MenuEntry, String> option : originalOptions.entrySet())
 		{
@@ -1293,7 +1635,9 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		destinationsByKey.clear();
 		nativeBindingsByMenu.clear();
 		shortcutBindingsByMenu.clear();
-		nativeMenuStates.clear();
+		pageNavigations.clear();
+		syntheticPageIndicators.clear();
+		clearHoveredMenuPath();
 		submenuPath.clear();
 		rootEntries = null;
 		cancelEntry = null;
@@ -1505,9 +1849,10 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		private final MenuEntry[] originalEntries;
 		private final List<MenuEntry> sourceEntries;
 		private final List<MenuEntry> cancelEntries;
+		private final List<MenuEntry> pageIndicators = new ArrayList<>();
 		private final int pageCapacity;
 		private final int pageCount;
-		private int page;
+		private volatile int page;
 
 		private NativeMenuState(
 			Menu menu,
@@ -1547,6 +1892,18 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			}
 			int pageCapacity = Math.max(1, unpagedCapacity - 2);
 			return new NativeMenuState(menu, entries.clone(), sources, cancels, pageCapacity);
+		}
+	}
+
+	private static final class PageNavigation
+	{
+		private final NativeMenuState nativeState;
+		private final int amount;
+
+		private PageNavigation(NativeMenuState nativeState, int amount)
+		{
+			this.nativeState = nativeState;
+			this.amount = amount;
 		}
 	}
 
