@@ -1,0 +1,180 @@
+package com.freearcanes.maxcapehotkeys;
+
+import java.awt.event.KeyEvent;
+import java.util.concurrent.atomic.AtomicReference;
+import net.runelite.api.Client;
+import net.runelite.api.Menu;
+import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.events.MenuOpened;
+import net.runelite.api.ItemID;
+import net.runelite.client.RuneLite;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.Keybind;
+import net.runelite.client.externalplugins.ExternalPluginManager;
+import net.runelite.client.input.KeyManager;
+import org.junit.Before;
+import org.junit.Test;
+import org.mockito.ArgumentCaptor;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+public class MaxCapeHotkeysPluginTest
+{
+	private MaxCapeHotkeysPlugin plugin;
+	private Client client;
+	private Menu rootMenu;
+
+	public static void main(String[] args) throws Exception
+	{
+		ExternalPluginManager.loadBuiltin(MaxCapeHotkeysPlugin.class);
+		RuneLite.main(args);
+	}
+
+	@Before
+	public void setUp()
+	{
+		plugin = new MaxCapeHotkeysPlugin();
+		client = mock(Client.class);
+		rootMenu = mock(Menu.class);
+		ClientThread clientThread = mock(ClientThread.class);
+		MaxCapeHotkeysConfig config = mock(MaxCapeHotkeysConfig.class);
+
+		plugin.client = client;
+		plugin.clientThread = clientThread;
+		plugin.keyManager = mock(KeyManager.class);
+		plugin.config = config;
+
+		when(client.getMenu()).thenReturn(rootMenu);
+		when(client.isMenuOpen()).thenReturn(true);
+		when(rootMenu.createMenuEntry(anyInt())).thenAnswer(ignored ->
+			entry("", "", -1, MenuAction.UNKNOWN, null));
+		when(config.teleportsKey()).thenReturn(new Keybind(KeyEvent.VK_1, 0));
+		when(config.spellbookKey()).thenReturn(new Keybind(KeyEvent.VK_2, 0));
+		when(config.featuresKey()).thenReturn(new Keybind(KeyEvent.VK_3, 0));
+		when(config.destinationOverrides()).thenReturn("Hunter Guild=H");
+		doAnswer(invocation ->
+		{
+			invocation.<Runnable>getArgument(0).run();
+			return null;
+		}).when(clientThread).invokeLater(any(Runnable.class));
+	}
+
+	@Test
+	public void oneThenHOpensTeleportsAndActivatesHunterGuild()
+	{
+		MenuEntry hunter = entry("Hunter Guild", "", -1, MenuAction.CC_OP, null);
+		when(hunter.getParam0()).thenReturn(4);
+		when(hunter.getParam1()).thenReturn(1234);
+		when(hunter.getIdentifier()).thenReturn(7);
+
+		Menu teleportSubmenu = mock(Menu.class);
+		when(teleportSubmenu.getMenuEntries()).thenReturn(new MenuEntry[] {hunter});
+		MenuEntry teleports = entry("Teleports", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.CC_OP, teleportSubmenu);
+		MenuEntry cancel = entry("Cancel", "", -1, MenuAction.CANCEL, null);
+
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {cancel, teleports});
+		plugin.onMenuOpened(opened);
+		assertTrue(teleports.getOption().contains("[1]"));
+
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+		assertFalse("Submenu-owned entries must not be moved or mutated",
+			hunter.getOption().contains("[H]"));
+
+		ArgumentCaptor<MenuEntry[]> visible = ArgumentCaptor.forClass(MenuEntry[].class);
+		verify(rootMenu, org.mockito.Mockito.atLeastOnce()).setMenuEntries(visible.capture());
+		assertTrue(java.util.Arrays.stream(visible.getValue())
+			.anyMatch(entry -> entry.getOption().contains("[H]")
+				&& entry.getOption().contains("Hunter Guild")));
+
+		KeyEvent typedOne = keyTyped('1');
+		plugin.keyTyped(typedOne);
+		verify(typedOne).consume();
+
+		plugin.keyPressed(key(KeyEvent.VK_H, 'h'));
+		KeyEvent typedH = keyTyped('h');
+		plugin.keyTyped(typedH);
+		verify(typedH).consume();
+		verify(client).menuAction(4, 1234, MenuAction.CC_OP, 7, -1,
+			"Hunter Guild", "");
+	}
+
+	@Test
+	public void otherCapeVariantsDoNotCaptureKeys()
+	{
+		Menu submenu = mock(Menu.class);
+		when(submenu.getMenuEntries()).thenReturn(new MenuEntry[0]);
+		MenuEntry teleports = entry("Teleports", "Fire max cape", ItemID.FIRE_MAX_CAPE,
+			MenuAction.CC_OP, submenu);
+		MenuOpened opened = new MenuOpened();
+		opened.setMenuEntries(new MenuEntry[] {teleports});
+
+		plugin.onMenuOpened(opened);
+		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
+
+		verify(rootMenu, never()).setMenuEntries(any(MenuEntry[].class));
+		verify(client, never()).menuAction(anyInt(), anyInt(), any(MenuAction.class),
+			anyInt(), anyInt(), anyString(), anyString());
+	}
+
+	private KeyEvent key(int keyCode, char keyChar)
+	{
+		KeyEvent event = mock(KeyEvent.class);
+		when(event.getID()).thenReturn(KeyEvent.KEY_PRESSED);
+		when(event.getKeyCode()).thenReturn(keyCode);
+		when(event.getExtendedKeyCode()).thenReturn(keyCode);
+		when(event.getKeyChar()).thenReturn(keyChar);
+		when(event.getModifiersEx()).thenReturn(0);
+		return event;
+	}
+
+	private KeyEvent keyTyped(char keyChar)
+	{
+		KeyEvent event = mock(KeyEvent.class);
+		when(event.getID()).thenReturn(KeyEvent.KEY_TYPED);
+		when(event.getKeyChar()).thenReturn(keyChar);
+		return event;
+	}
+
+	private static MenuEntry entry(
+		String option,
+		String target,
+		int itemId,
+		MenuAction action,
+		Menu submenu)
+	{
+		MenuEntry entry = mock(MenuEntry.class);
+		AtomicReference<String> currentOption = new AtomicReference<>(option);
+		when(entry.getOption()).thenAnswer(ignored -> currentOption.get());
+		when(entry.setOption(anyString())).thenAnswer(invocation ->
+		{
+			currentOption.set(invocation.getArgument(0));
+			return entry;
+		});
+		when(entry.getTarget()).thenReturn(target);
+		when(entry.getItemId()).thenReturn(itemId);
+		when(entry.getType()).thenReturn(action);
+		when(entry.getSubMenu()).thenReturn(submenu);
+		when(entry.setTarget(anyString())).thenReturn(entry);
+		when(entry.setIdentifier(anyInt())).thenReturn(entry);
+		when(entry.setType(any(MenuAction.class))).thenReturn(entry);
+		when(entry.setParam0(anyInt())).thenReturn(entry);
+		when(entry.setParam1(anyInt())).thenReturn(entry);
+		when(entry.setItemId(anyInt())).thenReturn(entry);
+		when(entry.setWorldViewId(anyInt())).thenReturn(entry);
+		when(entry.setForceLeftClick(org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(entry);
+		when(entry.setDeprioritized(org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(entry);
+		return entry;
+	}
+}
