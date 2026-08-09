@@ -449,7 +449,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 			case "poh portals":
 			case "spellbook":
 			case "features":
-			case "wear":
 			case "use":
 			case "remove":
 				return true;
@@ -461,7 +460,9 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 	private static boolean isIgnoredActionLabel(String label)
 	{
 		String normalized = ShortcutAllocator.normalize(label);
-		return "drop".equals(normalized) || "examine".equals(normalized);
+		return "wear".equals(normalized)
+			|| "drop".equals(normalized)
+			|| "examine".equals(normalized);
 	}
 
 	private void decorateNativeSubmenu(MenuEntry rootEntry, Menu submenu, RootAction rootAction)
@@ -679,8 +680,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				return config.spellbookKey();
 			case "features":
 				return config.featuresKey();
-			case "wear":
-				return config.wearKey();
 			case "use":
 				return config.useKey();
 			case "remove":
@@ -979,8 +978,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				return config.spellbookKey();
 			case INVENTORY_FEATURES:
 				return config.featuresKey();
-			case INVENTORY_WEAR:
-				return config.wearKey();
 			case INVENTORY_USE:
 				return config.useKey();
 			case EQUIPPED_HOME:
@@ -1081,7 +1078,7 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 				color = config.featuresColor();
 				break;
 			default:
-				// Wear, Use, and Remove use the global color.
+				// Use and Remove use the global color.
 				color = config.shortcutColor();
 		}
 		return color == null ? DEFAULT_HINT_COLOR : color;
@@ -1152,7 +1149,6 @@ public class MaxCapeHotkeysPlugin extends Plugin implements KeyListener
 		INVENTORY_TELEPORTS(MenuContext.INVENTORY, "teleports"),
 		INVENTORY_SPELLBOOK(MenuContext.INVENTORY, "spellbook"),
 		INVENTORY_FEATURES(MenuContext.INVENTORY, "features"),
-		INVENTORY_WEAR(MenuContext.INVENTORY, "wear"),
 		INVENTORY_USE(MenuContext.INVENTORY, "use"),
 		EQUIPPED_HOME(MenuContext.EQUIPPED, "home"),
 		EQUIPPED_CRAFTING_GUILD(MenuContext.EQUIPPED, "crafting guild"),

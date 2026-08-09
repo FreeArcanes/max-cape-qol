@@ -73,7 +73,6 @@ public class MaxCapeHotkeysPluginTest
 		when(config.useIndividualColors()).thenReturn(false);
 		when(config.spellbookKey()).thenReturn(new Keybind(KeyEvent.VK_2, 0));
 		when(config.featuresKey()).thenReturn(new Keybind(KeyEvent.VK_3, 0));
-		when(config.wearKey()).thenReturn(Keybind.NOT_SET);
 		when(config.useKey()).thenReturn(Keybind.NOT_SET);
 		when(config.homeKey()).thenReturn(new Keybind(KeyEvent.VK_M, 0));
 		when(config.craftingGuildKey()).thenReturn(new Keybind(KeyEvent.VK_C, 0));
@@ -93,17 +92,19 @@ public class MaxCapeHotkeysPluginTest
 	}
 
 	@Test
-	public void dropAndExamineRemainPlainGameActions()
+	public void wearDropAndExamineRemainPlainGameActions()
 	{
 		Menu submenu = mock(Menu.class);
 		when(submenu.getMenuEntries()).thenReturn(new MenuEntry[0]);
 		MenuEntry teleports = entry("Teleports", "Max cape", ItemID.MAX_CAPE,
 			MenuAction.CC_OP, submenu);
+		MenuEntry wear = entry("Wear", "Max cape", ItemID.MAX_CAPE,
+			MenuAction.ITEM_SECOND_OPTION, null);
 		MenuEntry drop = entry("Drop", "Max cape", ItemID.MAX_CAPE,
 			MenuAction.ITEM_FIFTH_OPTION, null);
 		MenuEntry examine = entry("Examine", "Max cape", ItemID.MAX_CAPE,
 			MenuAction.EXAMINE_ITEM, null);
-		MenuEntry[] entries = {examine, drop, teleports};
+		MenuEntry[] entries = {examine, drop, wear, teleports};
 		when(rootMenu.getMenuEntries()).thenReturn(entries);
 		MenuOpened opened = new MenuOpened();
 		opened.setMenuEntries(entries);
@@ -111,8 +112,10 @@ public class MaxCapeHotkeysPluginTest
 		plugin.onMenuOpened(opened);
 
 		assertTrue(teleports.getOption().contains("[1]"));
+		assertFalse(wear.getOption().contains("["));
 		assertFalse(drop.getOption().contains("["));
 		assertFalse(examine.getOption().contains("["));
+		plugin.keyPressed(key(KeyEvent.VK_W, 'w'));
 		plugin.keyPressed(key(KeyEvent.VK_D, 'd'));
 		plugin.keyPressed(key(KeyEvent.VK_E, 'e'));
 		verify(client, never()).menuAction(anyInt(), anyInt(), any(MenuAction.class),

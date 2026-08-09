@@ -268,22 +268,10 @@ public interface MaxCapeHotkeysConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "wearKey",
-		name = "Wear",
-		description = "Wear the Max cape; disabled by default",
-		position = 8,
-		section = actionsSection
-	)
-	default Keybind wearKey()
-	{
-		return Keybind.NOT_SET;
-	}
-
-	@ConfigItem(
 		keyName = "useKey",
 		name = "Use",
 		description = "Select Use on the Max cape; disabled by default",
-		position = 9,
+		position = 8,
 		section = actionsSection
 	)
 	default Keybind useKey()
@@ -295,7 +283,7 @@ public interface MaxCapeHotkeysConfig extends Config
 		keyName = "removeKey",
 		name = "Remove",
 		description = "Remove the equipped Max cape; disabled by default",
-		position = 10,
+		position = 9,
 		section = actionsSection
 	)
 	default Keybind removeKey()
