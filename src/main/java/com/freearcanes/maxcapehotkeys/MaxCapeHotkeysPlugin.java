@@ -716,6 +716,7 @@ public class MaxCapeHotkeysPlugin extends Plugin
 		for (MenuEntry indicator : syntheticPageIndicators)
 		{
 			pageNavigations.remove(indicator);
+			removeMenuEntryIfPresent(client.getMenu(), indicator);
 		}
 		syntheticPageIndicators.clear();
 	}
@@ -874,11 +875,7 @@ public class MaxCapeHotkeysPlugin extends Plugin
 
 	private void showNativePage(NativeMenuState state)
 	{
-		for (MenuEntry indicator : state.pageIndicators)
-		{
-			pageNavigations.remove(indicator);
-		}
-		state.pageIndicators.clear();
+		clearNativePageIndicators(state);
 
 		int toIndex = Math.max(0,
 			state.sourceEntries.size() - state.page * state.pageCapacity);
@@ -894,6 +891,36 @@ public class MaxCapeHotkeysPlugin extends Plugin
 		}
 		visible.addAll(state.sourceEntries.subList(fromIndex, toIndex));
 		state.menu.setMenuEntries(visible.toArray(new MenuEntry[0]));
+	}
+
+	private void clearNativePageIndicators(NativeMenuState state)
+	{
+		for (MenuEntry indicator : state.pageIndicators)
+		{
+			pageNavigations.remove(indicator);
+			removeMenuEntryIfPresent(state.menu, indicator);
+		}
+		state.pageIndicators.clear();
+	}
+
+	private static void removeMenuEntryIfPresent(Menu menu, MenuEntry entry)
+	{
+		// Menu#createMenuEntry attaches the entry to the live menu. Dropping our
+		// reference does not detach it, so repeated page renders otherwise stack
+		// old PgUp/PgDn rows.
+		MenuEntry[] entries = menu.getMenuEntries();
+		if (entries == null)
+		{
+			return;
+		}
+		for (MenuEntry current : entries)
+		{
+			if (current == entry)
+			{
+				menu.removeMenuEntry(entry);
+				return;
+			}
+		}
 	}
 
 	private void addNativePageIndicator(
@@ -1621,6 +1648,7 @@ public class MaxCapeHotkeysPlugin extends Plugin
 		{
 			for (NativeMenuState state : nativeMenuStates.values())
 			{
+				clearNativePageIndicators(state);
 				state.menu.setMenuEntries(state.originalEntries);
 			}
 			nativeMenuStates.clear();
@@ -1635,8 +1663,8 @@ public class MaxCapeHotkeysPlugin extends Plugin
 		destinationsByKey.clear();
 		nativeBindingsByMenu.clear();
 		shortcutBindingsByMenu.clear();
+		clearSyntheticPageIndicators();
 		pageNavigations.clear();
-		syntheticPageIndicators.clear();
 		clearHoveredMenuPath();
 		submenuPath.clear();
 		rootEntries = null;

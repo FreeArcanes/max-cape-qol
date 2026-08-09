@@ -148,6 +148,7 @@ public class MaxCapeHotkeysPluginTest
 		assertTrue(containsOption(nativePage.getValue(), "Destination 19"));
 		assertFalse(containsOption(nativePage.getValue(), "Destination 0"));
 		assertTrue(containsOption(nativePage.getValue(), "Next page"));
+		MenuEntry nativeNext = findEntry(nativePage.getValue(), "Next page");
 
 		plugin.keyPressed(key(KeyEvent.VK_1, '1'));
 
@@ -166,12 +167,15 @@ public class MaxCapeHotkeysPluginTest
 		assertTrue(secondPage.length <= 14);
 		assertTrue(containsOption(secondPage, "Destination 0"));
 		assertTrue(containsOption(secondPage, "Previous page"));
+		MenuEntry syntheticPrevious = findEntry(secondPage, "Previous page");
 
 		MenuOpened unrelated = new MenuOpened();
 		unrelated.setMenuEntries(new MenuEntry[] {
 			entry("Walk here", "", -1, MenuAction.WALK, null)
 		});
 		plugin.onMenuOpened(unrelated);
+		verify(submenu).removeMenuEntry(nativeNext);
+		verify(rootMenu).removeMenuEntry(syntheticPrevious);
 		ArgumentCaptor<MenuEntry[]> restored = ArgumentCaptor.forClass(MenuEntry[].class);
 		verify(submenu, org.mockito.Mockito.atLeastOnce()).setMenuEntries(restored.capture());
 		assertTrue(Arrays.equals(destinations, restored.getValue()));
@@ -320,6 +324,7 @@ public class MaxCapeHotkeysPluginTest
 		MouseEvent press = mouse(MouseEvent.MOUSE_PRESSED, MouseEvent.BUTTON1, 360, y);
 		plugin.mousePressed(press);
 		verify(press).consume();
+		verify(submenu).removeMenuEntry(next);
 		assertTrue(containsOption(submenu.getMenuEntries(), "Destination 17"));
 		assertFalse(containsOption(submenu.getMenuEntries(), "Destination 0"));
 
@@ -454,9 +459,11 @@ public class MaxCapeHotkeysPluginTest
 		verify(boundaryUp).consume();
 		assertTrue(containsOption(rootMenu.getMenuEntries(), "Destination 29"));
 
+		MenuEntry next = findEntry(rootMenu.getMenuEntries(), "Next page");
 		MouseWheelEvent down = wheel(3, 110, 130);
 		plugin.mouseWheelMoved(down);
 		verify(down).consume();
+		verify(rootMenu).removeMenuEntry(next);
 		assertTrue("Any positive rotation moves exactly one page",
 			containsOption(rootMenu.getMenuEntries(), "Destination 17"));
 		assertFalse(containsOption(rootMenu.getMenuEntries(), "Destination 0"));
