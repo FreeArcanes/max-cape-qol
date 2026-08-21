@@ -26,49 +26,29 @@ automating any gameplay.
 The examples below use a customized key and color layout; every shown shortcut
 can be changed in the RuneLite settings panel.
 
-### Inventory menus
+### Teleports in inventory
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/inventory-root-menu.png" alt="Max cape inventory menu with category shortcuts" width="100%"><br>
-      <sub>Inventory category shortcuts</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/inventory-teleports-menu.png" alt="Max cape inventory teleport destination shortcuts" width="100%"><br>
-      <sub>Teleport destinations</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/inventory-spellbook-menu.png" alt="Magic cape spellbook shortcuts opened through the Max cape" width="100%"><br>
-      <sub>Magic cape spellbooks</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/inventory-features-menu.png" alt="Max cape feature shortcuts" width="100%"><br>
-      <sub>Nested cape features</sub>
-    </td>
-  </tr>
-</table>
+<img src="docs/images/inventory-teleports-menu.png" alt="Max cape inventory teleport destination shortcuts">
 
-### Equipped cape menus
+### Spellbook Swap
 
-<table>
-  <tr>
-    <td width="33%" align="center">
-      <img src="docs/images/equipped-root-menu.png" alt="Equipped Max cape menu shortcuts" width="100%"><br>
-      <sub>Equipped cape actions</sub>
-    </td>
-    <td width="33%" align="center">
-      <img src="docs/images/equipped-poh-portals-menu.png" alt="Equipped Max cape player-owned house portal shortcuts" width="100%"><br>
-      <sub>POH portals</sub>
-    </td>
-    <td width="33%" align="center">
-      <img src="docs/images/equipped-guild-teleports-menu.png" alt="Equipped Max cape guild teleport shortcuts" width="100%"><br>
-      <sub>Guild teleports</sub>
-    </td>
-  </tr>
-</table>
+<img src="docs/images/inventory-spellbook-menu.png" alt="Magic cape spellbook shortcuts opened through the Max cape">
+
+### Features
+
+<img src="docs/images/inventory-features-menu.png" alt="Max cape feature shortcuts">
+
+### Equipped quality of life
+
+<img src="docs/images/equipped-root-menu.png" alt="Equipped Max cape menu shortcuts">
+
+### Guilds
+
+<img src="docs/images/equipped-guild-teleports-menu.png" alt="Equipped Max cape guild teleport shortcuts">
+
+### POH
+
+<img src="docs/images/equipped-poh-portals-menu.png" alt="Equipped Max cape player-owned house portal shortcuts">
 
 ### Settings
 
